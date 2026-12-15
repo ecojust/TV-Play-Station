@@ -8,3 +8,4 @@ java -cp "$tmp" com.ecojust.tvplay.ZipInstallerTest
 node --test tests/bridge.test.mjs
 python3 -B tools/tiger/test_import_tiger.py
 python3 -B tools/ironline/build-pack.py --help >/dev/null
+python3 -B tests/test_package_game.py

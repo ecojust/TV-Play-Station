@@ -12,8 +12,22 @@ Android TV / Google TV 横屏游戏库。使用 **Android 原生手柄接入 + �
 1. Android 8.0 或更新的电视/盒子，配备支持 WebGL 2 的系统 WebView。先安装 APK：
    `adb install -r out/TV-Play-Station-debug.apk`（电视已开启并连接 ADB 时），或用电视的应用安装器打开 APK。
 2. 进入「检查电视 WebGL 与手柄」：先确认显示 WebGL 2 可用，拨动双摇杆和触发器，确认读数独立变化。遥控器返回键回库。
-3. 按对应游戏说明从你有权使用的本地原版生成 TV ZIP，复制到电视能访问的位置，在游戏卡片选「导入本地原版 ZIP」。电视无内置文档选择器时，壳会尝试系统的通用选文件入口；两者都没有，就需要安装支持该入口的电视文件管理器。资源包展开可能需要数百 MB 至数 GB 的可用空间。
+3. 用下面的统一脚本从你有权使用的本地原版生成 TV ZIP，复制到电视能访问的位置，在游戏卡片选「导入本地原版 ZIP」。电视无内置文档选择器时，壳会尝试系统的通用选文件入口；两者都没有，就需要安装支持该入口的电视文件管理器。资源包展开可能需要数百 MB 至数 GB 的可用空间。
 4. 进入游戏，用手柄操作。遥控器返回键回库。更新游戏只需替换资源包，不需要重新装 APK；导入校验失败不会覆盖原安装。
+
+## 单个游戏打包
+
+每次选择一款，脚本检查本地原版并生成一个以 `index.html`、`tvpack.json` 为根入口的 ZIP。不要再套一层文件夹，也不要解压后导入。
+
+```sh
+# 虎先锋，默认输出 out/wukong-tiger-tv-original.zip
+python3 tools/package_game.py wukong-tiger --source "/path/to/authorized/wukong-tiger-engine" --confirm-local-rights
+
+# IRONLINE，默认输出 out/3d-fps-tv-original.zip
+python3 tools/package_game.py 3d-fps --source "/path/to/authorized/3d-fps" --confirm-local-rights
+```
+
+可传 `--output "/path/to/game.zip"` 改路径。原版依赖和固定版本见上表链接。脚本不会下载游戏素材、替换原版或转换模型贴图，缺文件直接报错。建议先输出到电脑本地磁盘，再把 ZIP 复制到电视；在应用里选相应游戏的「导入本地原版 ZIP」。
 
 ## 构建和验证
 
