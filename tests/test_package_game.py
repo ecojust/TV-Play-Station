@@ -2,6 +2,9 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+from types import SimpleNamespace
+from unittest.mock import patch
 import unittest
 from zipfile import ZipFile
 
@@ -40,6 +43,46 @@ class GameZipTest(unittest.TestCase):
                 z.writestr("folder/tvpack.json", "{}")
             with self.assertRaises(KeyError):
                 pack.validate(zip, "3d-fps")
+
+    def test_all_discovers_both_sources_and_preflights_overwrites(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for d in pack.SOURCE_NAMES.values():
+                (root / d).mkdir()
+            args = SimpleNamespace(game="all", source=None, output=None, source_root=root,
+                                   wukong_source=None, ironline_source=None, output_dir=root / "out")
+            jobs = pack.jobs_for(args)
+            self.assertEqual([j[0] for j in jobs], ["wukong-tiger", "3d-fps"])
+            self.assertEqual([j[1].name for j in jobs], ["wukong-tiger-engine", "3d-fps"])
+            jobs[0][2].parent.mkdir()
+            jobs[0][2].write_text("old release")
+            with self.assertRaises(ValueError):
+                pack.jobs_for(args)
+            self.assertEqual(jobs[0][2].read_text(), "old release")
+
+    def test_all_only_publishes_after_both_validate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            jobs = [(g, root, root / f"{g}-tv-original.zip") for g in pack.GAMES]
+            def no_second(cmd, check):
+                if "--output" not in cmd:
+                    raise subprocess.CalledProcessError(1, cmd)
+                self.build(Path(cmd[cmd.index("--output") + 1]), "wukong-tiger")
+            with patch.object(pack.subprocess, "run", side_effect=no_second):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    pack.package(jobs)
+            self.assertEqual(list(root.iterdir()), [])
+
+            def both(cmd, check):
+                if "--output" in cmd:
+                    self.build(Path(cmd[cmd.index("--output") + 1]), "wukong-tiger")
+                else:
+                    self.build(Path(cmd[-2]), "3d-fps")
+            with patch.object(pack.subprocess, "run", side_effect=both):
+                result = pack.package(jobs)
+            self.assertEqual([r[0] for r in result], [j[2] for j in jobs])
+            for g, _, path in jobs:
+                self.assertEqual(pack.validate(path, g)[0], 2)
 
 
 if __name__ == "__main__":
