@@ -112,7 +112,11 @@ async fn launch_game(
     let reopen = app.clone();
     let exit = app.clone();
     *state.active.lock().map_err(|e| e.to_string())? = Some(server);
-    let game_window = WebviewWindowBuilder::new(&app, "game", WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(&app, "game", WebviewUrl::External(url));
+    // This WebView builder option is only available on Windows.
+    #[cfg(target_os = "windows")]
+    let builder = builder.drag_and_drop(false);
+    let game_window = builder
         .title(if game == "wukong-tiger" {
             "虎先锋"
         } else {
@@ -120,7 +124,6 @@ async fn launch_game(
         })
         .inner_size(1280.0, 720.0)
         .min_inner_size(640.0, 400.0)
-        .drag_and_drop(false)
         .visible(false)
         .initialization_script(&script)
         .on_navigation(move |url| {
