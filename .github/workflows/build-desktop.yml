@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: false
+  group: desktop-installers-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   desktop:
@@ -26,7 +26,7 @@ jobs:
             name: windows-x64
             target: x86_64-pc-windows-msvc
             format: nsis
-          # Xcode can cross-bundle arm64 on Intel; avoid waiting on the separate arm64 runner pool.
+          # Cross-build arm64 with Xcode on the available Intel macOS runner.
           - platform: macos-15-intel
             name: macos-arm64
             target: aarch64-apple-darwin
