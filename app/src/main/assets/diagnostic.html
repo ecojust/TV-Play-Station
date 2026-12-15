@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>电视运行检查</title><style>
+body{background:#101621;color:#f4f6fc;font:18px system-ui,sans-serif;padding:4vw}h1{color:#f2bb60;font-size:2em}.card{padding:1em;background:#202c40;border-radius:12px;margin:1em 0}canvas{height:18px;width:100%;background:#000}pre{font:16px ui-monospace,monospace;white-space:pre-wrap}
+</style></head><body><h1>电视运行检查</h1><div class="card"><p id="gpu"></p><canvas width="256" height="20"></canvas></div><div class="card"><p>转动双摇杆或按方向键、扳机。请按遥控器返回键退出。</p><pre id="pad"></pre></div>
+<script>
+const canvas=document.querySelector('canvas');const gl=canvas.getContext('webgl2');
+if(gl){const d=gl.getExtension('WEBGL_debug_renderer_info');gl.clearColor(.08,.58,.35,1);gl.clear(gl.COLOR_BUFFER_BIT);document.querySelector('#gpu').textContent='WebGL 2 可用'+(d?' · '+gl.getParameter(d.UNMASKED_RENDERER_WEBGL):'');}
+else document.querySelector('#gpu').textContent='WebGL 2 不可用：检查系统 WebView 和电视图形支持。';
+(function tick(){
+ const g=Array.from(navigator.getGamepads?.()||[]).find(x=>x&&x.connected);
+ document.querySelector('#pad').textContent=g?'左摇杆：'+g.axes.slice(0,2).map(v=>v.toFixed(2)).join(' / ')+'\n右摇杆：'+g.axes.slice(2,4).map(v=>v.toFixed(2)).join(' / ')+'\n按钮：'+g.buttons.map((b,i)=>b.value>.1?i+':'+b.value.toFixed(2):'').filter(Boolean).join(' '):'等待手柄输入…';
+ requestAnimationFrame(tick);
+})();
+</script></body></html>

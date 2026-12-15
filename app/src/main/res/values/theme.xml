@@ -1,0 +1,9 @@
+<resources>
+  <string name="app_name">TV Play Station</string>
+  <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:colorAccent">#F2BB60</item>
+    <item name="android:windowActionModeOverlay">true</item>
+    <item name="android:windowBackground">#101621</item>
+  </style>
+</resources>

@@ -1,0 +1,3 @@
+/* Leanback menu focus and overscan-safe game layout. */
+html:has(#menu.on) .tv-audio:not([hidden]) { position:fixed; z-index:40; right:4vw; bottom:4vh; font:600 1rem system-ui; padding:.7rem 1.2rem; border-radius:.4rem; background:#161d28; color:white; }
+.tv-audio:not([hidden]) { position:fixed; z-index:40; right:4vw; bottom:4vh; font:600 1rem system-ui; padding:.7rem 1.2rem; border-radius:.4rem; background:#161d28; color:white; }
