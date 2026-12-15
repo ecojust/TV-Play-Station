@@ -15,7 +15,19 @@ Android TV / Google TV 横屏游戏库。使用 **Android 原生手柄接入 + �
 3. 用下面的统一脚本从你有权使用的本地原版生成 TV ZIP，复制到电视能访问的位置，在游戏卡片选「导入本地原版 ZIP」。电视无内置文档选择器时，壳会尝试系统的通用选文件入口；两者都没有，就需要安装支持该入口的电视文件管理器。资源包展开可能需要数百 MB 至数 GB 的可用空间。
 4. 进入游戏，用手柄操作。遥控器返回键回库。更新游戏只需替换资源包，不需要重新装 APK；导入校验失败不会覆盖原安装。
 
-## 单个游戏打包
+## 游戏打包
+
+### 一次打包所有游戏
+
+先把完整原版准备在同一个父目录，两个子目录名分别为 `wukong-tiger-engine/` 和 `3d-fps/`。在本仓库根目录运行：
+
+```sh
+python3 tools/package_game.py all --source-root "/path/to/originals" --confirm-local-rights
+```
+
+默认得到 `out/wukong-tiger-tv-original.zip` 和 `out/3d-fps-tv-original.zip`，分别在电视库对应卡片导入，不需要再把两个包套到一个 ZIP 里。可用 `--output-dir` 换输出目录；原版分开放时，用 `--wukong-source` 与 `--ironline-source` 分别提供路径（可替代 `--source-root`）。两包均通过校验后才输出，不覆盖已有成品。
+
+### 单独打包一款
 
 每次选择一款，脚本检查本地原版并生成一个以 `index.html`、`tvpack.json` 为根入口的 ZIP。不要再套一层文件夹，也不要解压后导入。
 
