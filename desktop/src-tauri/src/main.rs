@@ -68,8 +68,9 @@ async fn import_game(
         return Err("请先退出当前游戏".into());
     }
     let dst = directory(&app, &game)?;
+    let dialog_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(file) = app
+        let Some(file) = dialog_app
             .dialog()
             .file()
             .add_filter("游戏 ZIP", &["zip"])
