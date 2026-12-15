@@ -31,3 +31,13 @@ APK 在 `out/TV-Play-Station-debug.apk`。本地调试签名留在 `out/debug.ke
 ## 真机验收
 
 APK 构建／签名检查及桌面浏览器通过，不等于电视 GPU、内存和实体手柄已验证。使用真实电视和原画质包逐款核验：WebGL 2、首次加载、持续帧率、声音、双摇杆四轴和扳机、菜单高亮、按键放开、拔插设备、切后台、暂停返回。虎先锋原版高清包可超过 500 MB；较弱电视即使能开 WebGL 2，也可能没有足够内存。
+
+## GitHub Actions
+
+提交或合并到默认分支 `master`、向该分支发起 PR，或手动运行 [Build Android TV APK](https://github.com/ecojust/TV-Play-Station/actions/workflows/build-tv-apk.yml)，会自动测试、编译并核验电视启动入口与签名。通过后在该次运行的 **Artifacts → TV-Play-Station-debug** 下载 APK 及 SHA-256 校验文件。构建不生成公开 Release，也不包含上游游戏资源。
+
+Actions 生成的是测试包，默认每次使用临时调试签名，不能直接覆盖签名不同的旧 APK。想保留电视上已导入的游戏与设置，宜在本机复用同一个调试密钥构建（见 `TV_DEBUG_KEYSTORE`），不要为换签名直接卸载现有应用。
+
+## 许可证
+
+本仓库自有的 TV 壳、适配代码和工具按 [MIT](LICENSE) 授权。原游戏代码、模型、贴图、音频与第三方依赖仍按各自上游许可证或权利人授权使用；MIT 不授予这些素材的再分发权。

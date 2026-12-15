@@ -1,0 +1,74 @@
+name: Build Android TV APK
+
+'on':
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-apk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK not configured}}"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/aapt2" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          echo "TV_SDK=$sdk" >> "$GITHUB_ENV"
+
+      - name: Test host and import tools
+        run: bash tools/test-host.sh
+
+      - name: Build debug APK
+        run: bash tools/build-debug.sh
+
+      - name: Verify signature, alignment, and the Android TV launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="out/TV-Play-Station-debug.apk"
+          tools="$TV_SDK/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > out/apk-badging.txt
+          grep -q '^leanback-launchable-activity:' out/apk-badging.txt
+          unzip -Z1 "$apk" > out/apk-files.txt
+          if grep -Eq '^assets/packs/|\.glb$|\.ktx2$' out/apk-files.txt; then
+            echo "The public APK must not contain upstream game assets." >&2
+            exit 1
+          fi
+          (cd out && sha256sum TV-Play-Station-debug.apk > SHA256SUMS.txt)
+
+      - name: Upload Android TV debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TV-Play-Station-debug
+          path: |
+            out/TV-Play-Station-debug.apk
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
