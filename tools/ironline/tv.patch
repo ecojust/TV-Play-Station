@@ -1,0 +1,92 @@
+--- a/src/core/Input.js
++++ b/src/core/Input.js
+@@ -106,7 +106,10 @@
+     document.addEventListener('visibilitychange', () => { if (document.hidden) this.clear(); });
+   }
+ 
++  hasCapture() { return !!this.virtualCapture || document.pointerLockElement === this.element; }
++
+   async lock() {
++    if (this.prefersVirtual?.() && !document.hidden) { this.virtualCapture = true; return true; }
+     if (!this.element.requestPointerLock || document.hidden) return false;
+     this._discardLock = false;
+     try {
+@@ -150,7 +153,10 @@
+     });
+   }
+ 
+-  unlock() { document.exitPointerLock?.(); }
++  unlock() {
++    if (this.virtualCapture) { this.virtualCapture = false; this.clear(); }
++    if (document.pointerLockElement === this.element) document.exitPointerLock?.();
++  }
+ 
+   resetSprintTaps() {
+     this._lastSprintPress = -Infinity;
+--- a/src/main.js
++++ b/src/main.js
+@@ -3,6 +3,8 @@
+ import '@fontsource/rajdhani/700.css';
+ import '@fontsource/barlow-condensed/600.css';
+ import './ui/hud.css';
++import './ui/tv-ironline.css';
++import { installTVInput } from './core/TVInput.js';
+ import { Game } from './game/Game.js';
+ import { BootCompileTimeout } from './render/BootCompile.js';
+ import { FrameRecovery } from './render/FrameRecovery.js';
+@@ -60,6 +62,7 @@
+   loading.remove();
+   const menu = new Menu(game);
+   game.menu = menu;
++  const tvInput = installTVInput(game);
+   menu.open(false);
+ 
+   game.onMatchEnd = (result) => {
+@@ -105,6 +108,7 @@
+     try {
+       timing?.begin();
+       if (timing) timing.phase = 'playerAndMatch';
++      tvInput.update(dt);
+       game.update(dt);
+       if (timing) timing.phase = 'frame timing';
+       timing?.finish();
+--- a/src/render/FrameRecovery.js
++++ b/src/render/FrameRecovery.js
+@@ -105,7 +105,7 @@
+     g.audio?.pausePendingActions?.();
+     this.resetClock();
+     g.input?.clear();
+-    if (document.pointerLockElement === g.canvas) g.input?.unlock();
++    if (g.input?.hasCapture()) g.input?.unlock();
+ 
+     const live = g.started && g.match?.state === 'live';
+     const reloadOnly = reason === 'context' || reason === 'shader';
+--- a/src/ui/Menu.js
++++ b/src/ui/Menu.js
+@@ -217,7 +217,7 @@
+         launch = new AbortController();
+         const { signal } = launch;
+         const check = () => {
+-          if (document.hidden || document.pointerLockElement !== g.canvas) launch.abort();
++          if (document.hidden || !g.input.hasCapture()) launch.abort();
+         };
+         document.addEventListener('pointerlockchange', check, { signal });
+         document.addEventListener('visibilitychange', check, { signal });
+@@ -231,7 +231,7 @@
+         await pending;
+       }
+       // Esc can release the mouse while the match is still loading.
+-      if (document.pointerLockElement !== g.canvas) { this.open(true); return; }
++      if (!g.input.hasCapture()) { this.open(true); return; }
+       // Keep the current pair in play. The shared download can finish in
+       // the background, but must not replace a live or inspected model.
+       if (resuming && this._loadingSelection) {
+@@ -243,7 +243,7 @@
+       g.paused = false;
+       g.perf?.timing?.watchFirstFrame?.();
+     } catch (error) {
+-      if (document.pointerLockElement === g.canvas) g.input.unlock();
++      if (g.input.hasCapture()) g.input.unlock();
+       if (error?.name === 'AbortError') status.textContent = 'CANCELLED · SELECT MODE';
+       else if (error?.name === 'TimeoutError') status.textContent = 'STILL LOADING · CLICK TO RETRY';
+       else {

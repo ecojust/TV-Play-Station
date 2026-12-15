@@ -1,0 +1,545 @@
+{
+  "commit": "4714d5d8f0f1cdd241b60e2ab07b2b218b64dbc7",
+  "files": {
+    "assets-hq/arena/arena.glb": {
+      "size": 349808884,
+      "sha256": "b5f3d4562712aca15c24c991e88614a6a6a64e203bbeb85628350c69e48e801c"
+    },
+    "assets-hq/player/wukong.glb": {
+      "size": 57074924,
+      "sha256": "32e1942035ed0858068b94a04978c8f886a8911be6d1189a4d2648def8d250d6"
+    },
+    "assets-hq/spirit/gycy_she.glb": {
+      "size": 7141152,
+      "sha256": "81d2f24f864d0027902ea418c4e63baa9ba064c22530b77ec69fa72cb2744be6"
+    },
+    "assets-hq/spirit/gycy_shebang.glb": {
+      "size": 861076,
+      "sha256": "145970e546ba144d0bc67458dee8110d029dc542b25e8748171850b9309e4a09"
+    },
+    "assets-hq/tiger/tiger.glb": {
+      "size": 31372792,
+      "sha256": "f2a243bdc6f6d596de3327e9aecf362f23ca3ae558fa1723ef77a71edc0638e4"
+    },
+    "assets-hq/transform/psd_long.glb": {
+      "size": 9326344,
+      "sha256": "7c5068d91f9299cbc4c43ea24ff5104cb1d4b5b9dbd4df829af145d048652576"
+    },
+    "assets/arena/arena.glb": {
+      "size": 26419380,
+      "sha256": "d60e1e71aa27d89e4db0915054a5a01c839c3716a274ad5e539fb136c3b7b81c"
+    },
+    "assets/arena/arena.json": {
+      "size": 8280,
+      "git": "70dd4b69c91ddbbffd4904744227aeb451427d39"
+    },
+    "assets/arena/collision.bin": {
+      "size": 4341227,
+      "git": "48f91a222f65c7e26a67303f476ccd443fb0192c"
+    },
+    "assets/audio/audio.json": {
+      "size": 76843,
+      "git": "2335083e1f90ef7010a37d173fd3c9ea623ef038"
+    },
+    "assets/audio/bgm_lv1Intro.ogg": {
+      "size": 24369,
+      "git": "e3b8a583ade371925183c94e035b216f365ccce2"
+    },
+    "assets/audio/bgm_lv1Loop.ogg": {
+      "size": 1039850,
+      "git": "4cf88c5c6c9a258a3195f4269f1da996ed2638b3"
+    },
+    "assets/audio/bgm_lv2Loop.ogg": {
+      "size": 932610,
+      "git": "9c038f82d4dd6c157f017e59eb4d3359b642455c"
+    },
+    "assets/audio/bgm_outro.ogg": {
+      "size": 70074,
+      "git": "cc9b7c4e5e770eac4568edfab5fda0782470b4e9"
+    },
+    "assets/audio/sfx.bin": {
+      "size": 3396444,
+      "git": "7f50ebcd5d03669b0a81576414048b12c7e1bd33"
+    },
+    "assets/data/bianhua.json": {
+      "size": 54709,
+      "git": "e2bfa7c039ed889ecee9d29f2caf2c4be156399d"
+    },
+    "assets/data/player.json": {
+      "size": 146958,
+      "git": "78d13993d825101dc3a20482c0dfecf330b7f40f"
+    },
+    "assets/data/spells.json": {
+      "size": 29726,
+      "git": "1eccd5e524c4e83ad23d308e655cad909a6d824f"
+    },
+    "assets/data/stances.json": {
+      "size": 66685,
+      "git": "4860bb7d7d3cbb7cad872bcf9f6dad78a12be810"
+    },
+    "assets/data/tiger.json": {
+      "size": 300038,
+      "git": "631a2cab873b84bdfaedc69400a75fd726686434"
+    },
+    "assets/player/bianhua.anims.json": {
+      "size": 30284,
+      "git": "68f319f68fe92cc7c3db9db4ee2a54437b823436"
+    },
+    "assets/player/bianhua.glb": {
+      "size": 194120,
+      "sha256": "deef3cb7cbd9550f12e7c74f0ae5ecb24c0a182f3bb8d4201e374e1fcfa2c836"
+    },
+    "assets/player/spells.anims.json": {
+      "size": 104561,
+      "git": "360e12e13548d89a075f51c8c4625a38efb9ea99"
+    },
+    "assets/player/spells.glb": {
+      "size": 543228,
+      "sha256": "18872606cf23676cfff58ac0ab9b6ee8f106a27c5fe502f167d9b1e8f4b92a51"
+    },
+    "assets/player/stances.anims.json": {
+      "size": 1188057,
+      "git": "54e33b0a197abb2b8204db831578447b948ebded"
+    },
+    "assets/player/stances.glb": {
+      "size": 3922188,
+      "sha256": "5039c4362daf0e7a0324a69c38d8003819f81b23cab018232237f8f272203bb5"
+    },
+    "assets/player/wukong.anims.json": {
+      "size": 1160476,
+      "git": "5aae34eb56611e70118ee1c879c7be4848e40fb6"
+    },
+    "assets/player/wukong.glb": {
+      "size": 18184464,
+      "sha256": "fb0e9bb767874cdabaa3c3b89c77736245969921a4de57008dd1d9a9cc1a1272"
+    },
+    "assets/spirit/gycy_she.anims.json": {
+      "size": 11986,
+      "git": "2f5971696b5640dd970fdf4f2def4ea47dc843b3"
+    },
+    "assets/spirit/gycy_she.glb": {
+      "size": 1497252,
+      "sha256": "f7e363cf5779d0a7b2f1b5c57c06c8b534c7935a728c24adad7f80950663cb99"
+    },
+    "assets/spirit/gycy_shebang.anims.json": {
+      "size": 12364,
+      "git": "a00d25731eb37f71cc25e734b5520bcab460edf0"
+    },
+    "assets/spirit/gycy_shebang.glb": {
+      "size": 583912,
+      "sha256": "ecbb2786158deab19e3181b2bfddb2618745821f2e9bd2f4c95c862835c67434"
+    },
+    "assets/tiger/stone_decoy.glb": {
+      "size": 34876,
+      "sha256": "a8caee1be0914ea6a6eb591a1d57b219e483cfbecdc66543f7c6fb6627ad439e"
+    },
+    "assets/tiger/tiger.anims.json": {
+      "size": 2341660,
+      "git": "782b5fc619f37d4107b56cf326b716cbcd6068c8"
+    },
+    "assets/tiger/tiger.glb": {
+      "size": 15016700,
+      "sha256": "f6c1084b4e28adbbdb0520db9de4f2ba3d35642292a568c9a3118a04c5df4fd7"
+    },
+    "assets/transform/T_LYS_DuLongShouLing_01_weiba_M.webp": {
+      "size": 3788,
+      "git": "a48f3236a5a598ba2cb722503445d94ea931279d"
+    },
+    "assets/transform/psd_long.anims.json": {
+      "size": 475169,
+      "git": "2ac972ebbe917a1828757403d4c15c3df594c255"
+    },
+    "assets/transform/psd_long.glb": {
+      "size": 4856476,
+      "sha256": "c6039357197dfda39601d8677c7fb03817645fab0fa6de8bf38cba029658668c"
+    },
+    "assets/transform/psd_long.hair.bin": {
+      "size": 682752,
+      "git": "b0e70144f87a378bc060b4def5a5456c2981fe8d"
+    },
+    "assets/vfx/Glow_028.webp": {
+      "size": 382,
+      "git": "5c3bbb082bf04e5d26d9a1922da6e4434d5e6a71"
+    },
+    "assets/vfx/Glow_337.webp": {
+      "size": 4278,
+      "git": "8ab3f3eadbc40e706680aead3fcd855d27711639"
+    },
+    "assets/vfx/T_Concrete_ChunkSubUV_D.webp": {
+      "size": 49944,
+      "git": "fee57816d7cacb1f167f465961e674c80a4fb5a4"
+    },
+    "assets/vfx/T_Dian_01.webp": {
+      "size": 278,
+      "git": "4b696ca5789f640fcd9a2a2aa0e19f2021edd3d0"
+    },
+    "assets/vfx/T_Electric_01.webp": {
+      "size": 26790,
+      "git": "beee9778fbb14d59739edc1398aed9c823f60661"
+    },
+    "assets/vfx/T_Fire_SmokeWisps_Tile_Dup.webp": {
+      "size": 170740,
+      "git": "5afa7c5742fd33558b5a3c884eb45168c3232b32"
+    },
+    "assets/vfx/T_FluidSmoke_03_D.webp": {
+      "size": 93040,
+      "git": "fd2600657156bc13b431befbad1ebd117ac1300b"
+    },
+    "assets/vfx/T_HFM_HuStone_D.webp": {
+      "size": 31534,
+      "git": "628e2d020299b8d5b1aede5f63db757ff72e014b"
+    },
+    "assets/vfx/T_HFM_HuStone_N.webp": {
+      "size": 14358,
+      "git": "6e3bb5eb71b8718b5bad2b7ccf1387b24180c458"
+    },
+    "assets/vfx/T_HFM_HuStone_Weapon_D.webp": {
+      "size": 9846,
+      "git": "894e02daa08cf1082e80f6ba422b78c57e833c9a"
+    },
+    "assets/vfx/T_HitFlare.webp": {
+      "size": 1978,
+      "git": "aa894b78a1b0cfdadb87c0731ef1169a3f7b4cab"
+    },
+    "assets/vfx/T_ImpactDust_01.webp": {
+      "size": 112664,
+      "git": "c8d7f6daa700b0703e6009830ee179ef3e6b2087"
+    },
+    "assets/vfx/T_Lighnting_2.webp": {
+      "size": 49804,
+      "git": "77662175d90747c44bed93066094f6748e4dca45"
+    },
+    "assets/vfx/T_Lightning_01.webp": {
+      "size": 35992,
+      "git": "86ce848f92c8a277d32be4c23521690b9157a61c"
+    },
+    "assets/vfx/T_Lightning_1x16.webp": {
+      "size": 76874,
+      "git": "ebd188918c67a80633b864f266f58a282661eefe"
+    },
+    "assets/vfx/T_Liquid_8x8_006_N.webp": {
+      "size": 58836,
+      "git": "5f96496170d6ad7c77afbb52611bef066327a885"
+    },
+    "assets/vfx/T_Plasma_Wisps.webp": {
+      "size": 96412,
+      "git": "5d7aed09714e2d0c2c430ccf21b233115a19bfbf"
+    },
+    "assets/vfx/T_Radial_Refraction_Blur_N.webp": {
+      "size": 634,
+      "git": "f7630c4abf29d3a9d2e3df0419783ee9955b0cb7"
+    },
+    "assets/vfx/T_Ring_001.webp": {
+      "size": 69876,
+      "git": "acec06bbf7c63a2e35dd7b0940fe6226c11d5c81"
+    },
+    "assets/vfx/T_Ring_005.webp": {
+      "size": 13656,
+      "git": "b9abdff2b0cfd2f4d2a87ab489049d1f76485334"
+    },
+    "assets/vfx/T_SmokeMedium_Var06_D__8x8.webp": {
+      "size": 125016,
+      "git": "cc0b3bd15bf6cb9f6ac78c13f6b2995e9d280e37"
+    },
+    "assets/vfx/T_SmokeTrailCoord1_Mask.webp": {
+      "size": 222,
+      "git": "ad85e7eb787ffb9613a29fe5a5db26773cb21602"
+    },
+    "assets/vfx/T_Smoke_Wisp.webp": {
+      "size": 22796,
+      "git": "e25bbc0f1b2bc356d1a6acc6a38f310304bce680"
+    },
+    "assets/vfx/T_SoftDust_Mask_01.webp": {
+      "size": 566,
+      "git": "5c6017f477904c3c0bfc95b156aae6a43f8afdf1"
+    },
+    "assets/vfx/T_Streak_Soft_Trail_01.webp": {
+      "size": 1184,
+      "git": "14b827cd7432647e7236666a8f8a879b1f5f0da0"
+    },
+    "assets/vfx/T_Streak_Soft_Trail_03.webp": {
+      "size": 34972,
+      "git": "4e4cf54dd8247ac0cc29ca942fa2076d287a872b"
+    },
+    "assets/vfx/T_Streak_Soft_Trail_04.webp": {
+      "size": 14310,
+      "git": "4b9ac2b7007a9d5c7bd5bac8521aa5ba062bbfcc"
+    },
+    "assets/vfx/T_Streak_Soft_Trail_08.webp": {
+      "size": 92,
+      "git": "523416f2c3b2cdeb19fd195ead53bff8330efbb9"
+    },
+    "assets/vfx/T_Tile_A_009.webp": {
+      "size": 2196,
+      "git": "7b3b4329e73c0307375fdfba4d3945916fad3fb2"
+    },
+    "assets/vfx/T_Trail046_2_A.webp": {
+      "size": 20394,
+      "git": "8f6a76c1b3860d0aff639bd3cc594e9a946c9dfe"
+    },
+    "assets/vfx/T_WaterDetail_03.webp": {
+      "size": 34492,
+      "git": "a197402efd0baf372c50afd15d46bb548bfaf809"
+    },
+    "assets/vfx/T_WaterSpark001.webp": {
+      "size": 116198,
+      "git": "875c0e53244d430cded908c283c4dff3566ed9e6"
+    },
+    "assets/vfx/T_Water_01.webp": {
+      "size": 118960,
+      "git": "221a86a0107a8db512aeb9b193653e214015b6ad"
+    },
+    "assets/vfx/T_atypical_027.webp": {
+      "size": 15518,
+      "git": "3d099ca6107338ff71918c05fe2ea923bd415920"
+    },
+    "assets/vfx/T_daoguang03_NRM.webp": {
+      "size": 2292,
+      "git": "05faa3c3d45e8915d51a22dd417124e7bd0c8c75"
+    },
+    "assets/vfx/T_liquid_8x8_006.webp": {
+      "size": 282536,
+      "git": "d73384bc94c720078e57394414a37281cedbf66c"
+    },
+    "assets/vfx/T_swk_gunying.webp": {
+      "size": 69606,
+      "git": "bea1a99bc2f69c73f0bc9e78fba1f059951ee984"
+    },
+    "assets/vfx/T_swk_mao0001.webp": {
+      "size": 28790,
+      "git": "19207368053d3bdd0b8a9426ab5ae876dc1102a0"
+    },
+    "assets/vfx/spells_atypical027.webp": {
+      "size": 15256,
+      "git": "5fcd93aa25f85441e5b2f6eac000b2bacc46821b"
+    },
+    "assets/vfx/spells_ding.webp": {
+      "size": 12460,
+      "git": "96f04d8bf9532465c890d4585ce21313833454e8"
+    },
+    "assets/vfx/spells_fire8x8.webp": {
+      "size": 131860,
+      "git": "a3e74316ed40d83d94ffe682dd228645142021c1"
+    },
+    "assets/vfx/spells_flare04.webp": {
+      "size": 10728,
+      "git": "7290d21769adf42e3a2e34abf430d5c3ac930d29"
+    },
+    "assets/vfx/spells_flare20.webp": {
+      "size": 17334,
+      "git": "3ceac4313461b4af5be56176908a6c64721f0c12"
+    },
+    "assets/vfx/spells_smoke8x8.webp": {
+      "size": 150416,
+      "git": "148636600d8ca16763639054e8d022d4e70f119f"
+    },
+    "assets/vfx/vfx.json": {
+      "size": 217655,
+      "git": "76429b1387c658fe2ad44da31b637cafc56f1243"
+    },
+    "index.html": {
+      "size": 5543,
+      "git": "84af8e5abdaad0773336ca5029b507743c339cab"
+    },
+    "src/assets.js": {
+      "size": 10564,
+      "git": "bbae4645f68eaba05a1da5777d70dd276a69b129"
+    },
+    "src/atmosphere.js": {
+      "size": 6260,
+      "git": "a665661f37eef55f05323ce2a56f0f37f7e93f2a"
+    },
+    "src/audio.js": {
+      "size": 23344,
+      "git": "fe27a7583d08adb5c64fcb17cd6421ebe2a0576b"
+    },
+    "src/blood-pool.js": {
+      "size": 12004,
+      "git": "800ddb059e573286ba6c49328cd20bfacd038c65"
+    },
+    "src/blood-stains.js": {
+      "size": 9215,
+      "git": "529754bdf1d238c8222a37f0b01dd7eb10b1c40b"
+    },
+    "src/body-blood.js": {
+      "size": 15937,
+      "git": "0ac8db98a51aff220118a6d78780b4883c1d9b44"
+    },
+    "src/boss.js": {
+      "size": 43827,
+      "git": "30fff644980c04ac50661ae50002391013c13dba"
+    },
+    "src/camera.js": {
+      "size": 377,
+      "git": "9ffc54ef2435cd431468d8ac35b1e2d3fce5ee2e"
+    },
+    "src/character.js": {
+      "size": 253,
+      "git": "2a719083929de11b00fc2eee59936a508ce2362f"
+    },
+    "src/coach.js": {
+      "size": 14467,
+      "git": "982f94f95aa16a116d42e2d0b40ddacadf9e2a33"
+    },
+    "src/collision.js": {
+      "size": 1779,
+      "git": "c314b5c8977c84a1b3c1c89451f5e0febe56579d"
+    },
+    "src/combat-effects.js": {
+      "size": 7675,
+      "git": "2afa346d600692da97aabf8ce9e44fefe2949883"
+    },
+    "src/combat.js": {
+      "size": 187,
+      "git": "994b4ab92a0dc55c5323f65760789e8fc5fb7b37"
+    },
+    "src/damage.js": {
+      "size": 143,
+      "git": "775a84c5614a0438186b9f5811e414121a779682"
+    },
+    "src/debug.js": {
+      "size": 3255,
+      "git": "2049494fcec1723e278ffddb3535cadcefde0e65"
+    },
+    "src/fabao.js": {
+      "size": 5525,
+      "git": "bcf70d1802e34383666dd2937d48e933e5539172"
+    },
+    "src/feedback.js": {
+      "size": 6263,
+      "git": "9d477d297b26ccb4b9a15b9a5c09c00c6c64cebf"
+    },
+    "src/footsteps.js": {
+      "size": 1545,
+      "git": "d0f22889c9ac7c3fe88980546ea8352e4d888fe5"
+    },
+    "src/hazards.js": {
+      "size": 7967,
+      "git": "494d5ee43b77a80043b84be92726a2ee0585407e"
+    },
+    "src/hud.js": {
+      "size": 8108,
+      "git": "22fc133fc818c3536c071611bdcbd4f0bf8b3348"
+    },
+    "src/i18n.js": {
+      "size": 10568,
+      "git": "e594339f4ce557172731a07149cf2b181f5701d7"
+    },
+    "src/impact.js": {
+      "size": 1112,
+      "git": "cd214659d04aaf8bf7bc99df9e6d86c52a1b5669"
+    },
+    "src/input.js": {
+      "size": 506,
+      "git": "cb06f3f46f68c22a07a032bf8bcaa2fb486d4a83"
+    },
+    "src/locomotion.js": {
+      "size": 1556,
+      "git": "56a5ab6c288934d65a02c5f1d58f833662970c73"
+    },
+    "src/loong-appearance.js": {
+      "size": 13511,
+      "git": "eaae60139ab50b0a1e693705319ca397f839f0e1"
+    },
+    "src/main.js": {
+      "size": 15980,
+      "git": "41157e457c3d6b061e2041347b592c2db0755c85"
+    },
+    "src/modules.js": {
+      "size": 795,
+      "git": "a09d3839318c905b98adae628827056be89b9c81"
+    },
+    "src/player.js": {
+      "size": 58956,
+      "git": "bbe430ef0b725e4f954add71026d8dc912efac3c"
+    },
+    "src/pool-reflection.js": {
+      "size": 3587,
+      "git": "311fd4a8580fb725267222410075341dae59134c"
+    },
+    "src/render.js": {
+      "size": 6474,
+      "git": "2a94fbf82a51d1b650c986b17cd30cbe0a82e7d0"
+    },
+    "src/shallow-water.js": {
+      "size": 4251,
+      "git": "02351b6f96b73eb4e6bb8f7d20cecb68194dce57"
+    },
+    "src/spells.js": {
+      "size": 54905,
+      "git": "724a80ffa7100bfd5815aae3f3320fbd46940f2a"
+    },
+    "src/spirit.js": {
+      "size": 15796,
+      "git": "6d4f22a52b0be7a2abe454dbaca3ee994d6a8b62"
+    },
+    "src/stances.js": {
+      "size": 27002,
+      "git": "f0ecced1ef3e4fcf1edf1322096f373ddfd0a83d"
+    },
+    "src/stone.js": {
+      "size": 22685,
+      "git": "ed56d8354d6d5fab0621a70a8c049a1773a7763c"
+    },
+    "src/style.css": {
+      "size": 13029,
+      "git": "ac05078fd97c656a897eda0253274a21aade1704"
+    },
+    "src/surfaces.js": {
+      "size": 12473,
+      "git": "4b1c3f30aa9477b919894cb5a4c972f5ea8d0e28"
+    },
+    "src/tiger-appearance.js": {
+      "size": 5847,
+      "git": "efdc406d602cd855d7563c880e2e31d123ac1454"
+    },
+    "src/touch.js": {
+      "size": 9772,
+      "git": "32255f64be15537579a2657bcc175c70f54193b9"
+    },
+    "src/transform.js": {
+      "size": 28080,
+      "git": "b63678b7f7cd7936a534de424e5760b45aa94fa0"
+    },
+    "src/ue-post.js": {
+      "size": 20009,
+      "git": "61260b68a713d4859505a3c8336ba95ad2b64061"
+    },
+    "src/vfx.js": {
+      "size": 59903,
+      "git": "ebbb9a19f4ad4e5c46160d3c4de009b7137b4661"
+    },
+    "src/vfx_extra.js": {
+      "size": 209,
+      "git": "d7292a4707d36f4b9fe34afeaad2f76ce0220b10"
+    },
+    "src/water-frame.js": {
+      "size": 2263,
+      "git": "f3e898a4d1c7a8cee8d61c8cf92344c111edecfa"
+    },
+    "src/water-shader.js": {
+      "size": 9784,
+      "git": "c4f76ca79510abe464f475deee61a113619921eb"
+    },
+    "vendor/3a/build/3a.3d.module.js": {
+      "size": 322705,
+      "git": "ecfbd4bcb5f579098a6bee3094ac8b440c4318fd"
+    },
+    "vendor/3a/build/3a.coach.module.js": {
+      "size": 47061,
+      "git": "2c8138b43059b07229bf69eb6fde09eb7566a0b4"
+    },
+    "vendor/3a/build/3a.core.module.js": {
+      "size": 35146,
+      "git": "fb9833b4dfb17a9563d0b273b490b6bfbe83683e"
+    },
+    "vendor/3a/build/3a.module.js": {
+      "size": 387613,
+      "git": "e0b0448d9c3ff2e4aa1394ed6aaec00567d7e1fa"
+    },
+    "vendor/3a/package.json": {
+      "size": 320,
+      "git": "23efdce770e152ff1eb497480d60741702133366"
+    }
+  }
+}

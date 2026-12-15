@@ -1,0 +1,33 @@
+# TV Play Station
+
+Android TV / Google TV 横屏游戏库。使用 **Android 原生手柄接入 + 硬件加速 WebView**，运行两款游戏原有的网页引擎。默认 APK 不含游戏素材，不访问互联网；在电视上导入你有权使用的本地原画质 ZIP，就能从库里启动。不依赖 B 站或 Toy 的 50 MB 上限。
+
+| 游戏 | 本地原版包 | 电视控制 |
+| --- | --- | --- |
+| 黑神话：悟空 · 虎先锋（网页同人版） | [虎先锋导入说明](tools/tiger/README.md)，需要完整原版源码和高清 LFS 资源；不以低画质替代 | 双摇杆、战斗按键；菜单方向键移动焦点，A 确认，B 返回 |
+| IRONLINE | [IRONLINE 导入说明](tools/ironline/README.md)，需要固定版本的完整原始运行资源和可合法本地使用的动画 | 左摇杆移动，右摇杆转视角，触发器执行游戏操作；支持菜单高亮与返回 |
+
+## 安装
+
+1. Android 8.0 或更新的电视/盒子，配备支持 WebGL 2 的系统 WebView。先安装 APK：
+   `adb install -r out/TV-Play-Station-debug.apk`（电视已开启并连接 ADB 时），或用电视的应用安装器打开 APK。
+2. 进入「检查电视 WebGL 与手柄」：先确认显示 WebGL 2 可用，拨动双摇杆和触发器，确认读数独立变化。遥控器返回键回库。
+3. 按对应游戏说明从你有权使用的本地原版生成 TV ZIP，复制到电视能访问的位置，在游戏卡片选「导入本地原版 ZIP」。电视无内置文档选择器时，壳会尝试系统的通用选文件入口；两者都没有，就需要安装支持该入口的电视文件管理器。资源包展开可能需要数百 MB 至数 GB 的可用空间。
+4. 进入游戏，用手柄操作。遥控器返回键回库。更新游戏只需替换资源包，不需要重新装 APK；导入校验失败不会覆盖原安装。
+
+## 构建和验证
+
+安装 JDK 17/21、Android SDK Platform 35、Build Tools 35.0.0。可用 Android Studio（Gradle 8.13），也可运行下列不下载依赖的方式：
+
+```sh
+export JAVA_HOME=/path/to/jdk
+export ANDROID_HOME=/path/to/android-sdk
+bash tools/build-debug.sh
+bash tools/test-host.sh
+```
+
+APK 在 `out/TV-Play-Station-debug.apk`。本地调试签名留在 `out/debug.keystore`；不要提交签名密钥、游戏 ZIP 或 APK 到版本控制。游戏资源的原版指纹、原始分辨率以及所需授权详见对应导入器。运行安全和手柄约定见 [AGENTS.md](AGENTS.md)。
+
+## 真机验收
+
+APK 构建／签名检查及桌面浏览器通过，不等于电视 GPU、内存和实体手柄已验证。使用真实电视和原画质包逐款核验：WebGL 2、首次加载、持续帧率、声音、双摇杆四轴和扳机、菜单高亮、按键放开、拔插设备、切后台、暂停返回。虎先锋原版高清包可超过 500 MB；较弱电视即使能开 WebGL 2，也可能没有足够内存。
