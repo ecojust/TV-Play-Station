@@ -1,0 +1,27 @@
+[package]
+name = "tv-play-station"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog"]
+
+[dependencies]
+mime_guess = "2"
+percent-encoding = "2"
+serde_json = "1"
+tempfile = "3"
+tiny_http = "0.12"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "8", default-features = false, features = ["deflate"] }
+tauri = { version = "=2.13.1", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = "2"
+
+[[bin]]
+name = "tv-play-station"
+path = "src/main.rs"
+required-features = ["desktop"]
