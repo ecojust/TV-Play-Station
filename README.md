@@ -1,5 +1,25 @@
 # TV Play Station
 
+## 桌面试用版（Windows / macOS）
+
+Android TV 跑原版吃力时，可以试用新的 [Tauri 2 桌面客户端](desktop/)。它在 Windows 用 WebView2，在 macOS 用 WKWebView，没有把原游戏改写成原生引擎。是否能稳定运行原画质取决于电脑、系统 WebView 及 WebGL 2，尤其要实测虎先锋。
+
+1. 在 [GitHub Actions](https://github.com/ecojust/TV-Play-Station/actions/workflows/build-desktop.yml) 打开成功的构建。Windows x64 选择 NSIS 安装器，macOS 按芯片选择 Apple 芯片（arm64）或 Intel（x64）的 DMG。预览版未做发行签名与公证。
+2. 直接使用已有的 `wukong-tiger-tv-original.zip` 和 `3d-fps-tv-original.zip`，没有就运行下方的批量打包命令。安装器不带游戏素材。
+3. 在客户端按游戏分别点「导入 ZIP」，再点「启动游戏」。导入会写到应用本地数据目录，不解压原 ZIP 到项目或上传文件。可关闭游戏窗口回库。游戏内复用手柄适配，请用系统已识别并能暴露标准映射的手柄。
+4. 首版未做浏览器游戏存档迁移或云同步。游戏资源会保留；游戏窗口的本地地址每次启动变化，不保证网页游戏的设置或存档跨启动保留。
+
+本地开发需 Rust、Node.js 和 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)：
+
+```sh
+cd desktop
+npx --yes --package @tauri-apps/cli@2.13.1 -- tauri dev
+```
+
+无 WebView 也可以测试导入和本地资源服务：
+`cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked --no-default-features`。
+
+
 Android TV / Google TV 横屏游戏库。使用 **Android 原生手柄接入 + 硬件加速 WebView**，运行两款游戏原有的网页引擎。默认 APK 不含游戏素材，不访问互联网；在电视上导入你有权使用的本地原画质 ZIP，就能从库里启动。不依赖 B 站或 Toy 的 50 MB 上限。
 
 | 游戏 | 本地原版包 | 电视控制 |

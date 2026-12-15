@@ -8,3 +8,6 @@ local.properties
 *.zip
 games-local/
 out/
+
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TV Play Station</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="tag">DESKTOP PREVIEW / 01</p>
+      <h1>本地游戏库</h1>
+      <p>选择已生成的原版 ZIP。导入后可以离线启动，无需重新打包客户端。</p>
+    </header>
+    <div class="library">
+      <section data-game="wukong-tiger" class="tiger">
+        <p class="tag">01 / BOSS ARENA</p>
+        <h2>虎先锋</h2>
+        <p class="status">检查本地游戏…</p>
+        <div class="actions"><button data-play disabled>启动游戏</button><button data-import>导入 ZIP</button></div>
+      </section>
+      <section data-game="3d-fps" class="iron">
+        <p class="tag">02 / PRACTICE</p>
+        <h2>IRONLINE</h2>
+        <p class="status">检查本地游戏…</p>
+        <div class="actions"><button data-play disabled>启动游戏</button><button data-import>导入 ZIP</button></div>
+      </section>
+    </div>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <footer><span>↑ ↓ ← → 或摇杆选择 · A 确认 · B 取消</span><span id="pad">未检测到手柄</span></footer>
+  </main>
+</body>
+</html>

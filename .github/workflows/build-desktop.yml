@@ -1,0 +1,62 @@
+name: Build Tauri desktop preview
+
+'on':
+  push:
+    branches: [master]
+    paths: ['desktop/**', '.github/workflows/build-desktop.yml']
+  pull_request:
+    branches: [master]
+    paths: ['desktop/**', '.github/workflows/build-desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-2025
+            name: windows-x64
+            target: x86_64-pc-windows-msvc
+            format: nsis
+          - platform: macos-15
+            name: macos-arm64
+            target: aarch64-apple-darwin
+            format: dmg
+          - platform: macos-15-intel
+            name: macos-x64
+            target: x86_64-apple-darwin
+            format: dmg
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust target and check sources
+        run: |
+          rustup update stable --no-self-update
+          rustup target add --toolchain stable "${{ matrix.target }}"
+          cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
+          node --check ui/main.js
+      - name: Build native installer
+        run: |
+          export RUSTUP_TOOLCHAIN=stable
+          npx --yes --package @tauri-apps/cli@2.13.1 -- tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.format }}" --ci -- --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: TV-Play-Station-${{ matrix.name }}
+          path: desktop/src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.format }}/*
+          if-no-files-found: error
+          retention-days: 30
