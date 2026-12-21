@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 6
     steps:
+      - name: Install CJK fonts for the game interface
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          fc-match :lang=zh-cn
       - name: Install Playwright
         run: npm install --no-save --ignore-scripts playwright@1.58.2
       - name: Sign in with Spawn and capture the published game
