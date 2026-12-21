@@ -191,9 +191,28 @@ jobs:
                 if (seq < 2) await new Promise(resolve => setTimeout(resolve, 600));
               }
             }
+            // Read-only authored menu checks. Do not buy, change policy or publish anything.
+            const panels = [];
+            if (motion.length && graphics.webgpuFallback === false) {
+              const steps = [
+                ['policy', () => page.keyboard.press('p', { delay: 140 })],
+                ['social', () => page.keyboard.press('Digit2', { delay: 140 })],
+                ['wellbeing', () => page.keyboard.press('Digit3', { delay: 140 })],
+                ['build', async () => { await page.keyboard.press('Escape', {delay: 140}); await page.waitForTimeout(300); await page.mouse.click(800, 866, {delay: 100}); }],
+                ['residents', async () => { await page.keyboard.press('Escape', {delay: 140}); await page.waitForTimeout(300); await page.mouse.click(700, 866, {delay: 100}); }],
+              ];
+              for (const [name, input] of steps) {
+                await input();
+                await page.waitForTimeout(400);
+                const file = 'panel-check-' + name + '.png';
+                await page.screenshot({ path: 'spawn-capture/' + file, timeout: 12000 });
+                panels.push(file);
+              }
+              await page.keyboard.press('Escape', { delay: 140 });
+            }
             const report = {
               platform: process.platform, responseStatus: response?.status(), title: await page.title(),
-              graphics, browserGpu, gpuMessages, frames, zoomAttempts, motion, errors,
+              graphics, browserGpu, gpuMessages, frames, zoomAttempts, motion, panels, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
