@@ -151,6 +151,19 @@ jobs:
               await page.screenshot({ path: 'spawn-capture/spawn-town-' + seconds + 's.png', timeout: 20000 });
               if (frames.at(-1).blocker && !/loading the game/i.test(frames.at(-1).blocker)) break;
             }
+            // Wide-view time samples preserve the rooftops before changing the camera.
+            const wideMotion = [];
+            if (process.platform === 'darwin' && frames.length === 2 &&
+                !frames.at(-1).blocker && graphics.webgpuFallback === false) {
+              const start = await page.evaluate(() => performance.now());
+              for (let i = 0; i < 12; i++) {
+                const name = 'wide-motion-' + String(i).padStart(2, '0') + '.jpg';
+                const atMs = Math.round(await page.evaluate(() => performance.now()) - start);
+                await page.screenshot({ path: 'spawn-capture/' + name, type: 'jpeg', quality: 87, timeout: 12000 });
+                wideMotion.push({ name, atMs });
+                if (i < 11) await page.waitForTimeout(230);
+              }
+            }
             // Use the same visible zoom control as a player; no engine or camera injection.
             let zoomAttempts = 0;
             if (process.platform === 'darwin' && frames.length === 2 && !frames.at(-1).blocker) {
@@ -212,7 +225,7 @@ jobs:
             }
             const report = {
               platform: process.platform, responseStatus: response?.status(), title: await page.title(),
-              graphics, browserGpu, gpuMessages, frames, zoomAttempts, motion, panels, errors,
+              graphics, browserGpu, gpuMessages, frames, zoomAttempts, wideMotion, motion, panels, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
