@@ -2,6 +2,12 @@ name: Capture Spawn town reference
 
 'on':
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Screenshot runner
+        type: choice
+        options: [windows-2025, ubuntu-22.04]
+        default: windows-2025
   push:
     branches: [master]
     paths: ['.github/workflows/capture-spawn-town.yml']
@@ -10,10 +16,14 @@ permissions: {}
 
 jobs:
   capture:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.runner == 'ubuntu-22.04' && 'ubuntu-22.04' || 'windows-2025' }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 6
     steps:
       - name: Install CJK fonts for the game interface
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
@@ -51,7 +61,10 @@ jobs:
           const browser = await chromium.launch({
             channel: 'chrome',
             chromiumSandbox: true,
-            args: [
+            args: process.platform === 'win32' ? [
+              '--enable-unsafe-webgpu',
+              '--mute-audio',
+            ] : [
               '--enable-unsafe-webgpu',
               '--enable-unsafe-swiftshader',
               '--use-angle=swiftshader',
@@ -81,7 +94,14 @@ jobs:
                 navigator.gpu?.requestAdapter()?.catch(() => null),
                 new Promise(resolve => setTimeout(() => resolve(null), 3000)),
               ]);
-              return { webgpu: !!adapter, webgl2: !!document.createElement('canvas').getContext('webgl2') };
+              const gl = document.createElement('canvas').getContext('webgl2');
+              const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+              return {
+                webgpu: !!adapter, webgl2: !!gl,
+                renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+                webgpuVendor: adapter?.info?.vendor || null,
+                webgpuFallback: adapter?.info?.isFallbackAdapter ?? null,
+              };
             });
             // Capture the same session over time; a canvas alone does not prove readiness.
             const started = Date.now();
@@ -102,7 +122,7 @@ jobs:
               if (frames.at(-1).blocker && !/loading the game/i.test(frames.at(-1).blocker)) break;
             }
             const report = {
-              responseStatus: response?.status(), title: await page.title(),
+              platform: process.platform, responseStatus: response?.status(), title: await page.title(),
               graphics, frames, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
