@@ -1,4 +1,5 @@
-name: Capture Spawn town reference
+name: Visual QA
+run-name: Visual QA
 
 'on':
   workflow_dispatch:
