@@ -83,19 +83,27 @@ jobs:
               ]);
               return { webgpu: !!adapter, webgl2: !!document.createElement('canvas').getContext('webgl2') };
             });
-            const worldShown = await page.locator('html.spawn-world-shown')
-              .waitFor({ state: 'attached', timeout: 65000 }).then(() => true, () => false);
-            if (worldShown) await new Promise(resolve => setTimeout(resolve, 2500));
-            const finalPage = new URL(page.url());
-            if (finalPage.origin !== url.origin || finalPage.pathname !== url.pathname)
-              throw new Error('Game page left the published URL before capture.');
-            const status = await page.locator('body').innerText({ timeout: 5000 });
-            const visibleCanvases = await page.locator('canvas:visible').count();
-            const blocker = status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|loading the game/i)?.[0] ?? null;
-            await page.screenshot({ path: 'spawn-capture/spawn-town.png', timeout: 15000 });
+            // Capture the same session over time; a canvas alone does not prove readiness.
+            const started = Date.now();
+            const frames = [];
+            for (const seconds of [30, 90, 150]) {
+              await new Promise(resolve => setTimeout(resolve, Math.max(0, started + seconds * 1000 - Date.now())));
+              const finalPage = new URL(page.url());
+              if (finalPage.origin !== url.origin || finalPage.pathname !== url.pathname)
+                throw new Error('Game page left the published URL before capture.');
+              const status = await page.locator('body').innerText({ timeout: 5000 });
+              frames.push({
+                seconds,
+                worldShown: await page.locator('html.spawn-world-shown').count() > 0,
+                visibleCanvases: await page.locator('canvas:visible').count(),
+                blocker: status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|loading the game/i)?.[0] ?? null,
+              });
+              await page.screenshot({ path: 'spawn-capture/spawn-town-' + seconds + 's.png', timeout: 20000 });
+              if (frames.at(-1).blocker && !/loading the game/i.test(frames.at(-1).blocker)) break;
+            }
             const report = {
               responseStatus: response?.status(), title: await page.title(),
-              graphics, worldShown, visibleCanvases, blocker, errors,
+              graphics, frames, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
