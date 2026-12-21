@@ -6,8 +6,8 @@ name: Capture Spawn town reference
       runner:
         description: Screenshot runner
         type: choice
-        options: [compare, ubuntu-24.04, macos-15, windows-2025]
-        default: compare
+        options: [macos-15, compare, ubuntu-24.04, windows-2025]
+        default: macos-15
   push:
     branches: [master]
     paths: ['.github/workflows/capture-spawn-town.yml']
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || '["ubuntu-24.04","macos-15"]') }}
+        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-15"]' || '["macos-15"]')) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -81,7 +81,7 @@ jobs:
             ] : ['--enable-unsafe-webgpu', '--mute-audio'],
           });
           try {
-            const page = await browser.newPage({ viewport: { width: 2048, height: 1164 }, locale: 'zh-CN' });
+            const page = await browser.newPage({ viewport: { width: 1600, height: 909 }, deviceScaleFactor: 1.28, locale: 'zh-CN' });
             const errors = [];
             const gpuMessages = {};
             const categories = [
@@ -135,7 +135,7 @@ jobs:
             // Capture the same session over time; a canvas alone does not prove readiness.
             const started = Date.now();
             const frames = [];
-            for (const seconds of [30, 90, 150]) {
+            for (const seconds of [30, 90]) {
               await new Promise(resolve => setTimeout(resolve, Math.max(0, started + seconds * 1000 - Date.now())));
               const finalPage = new URL(page.url());
               if (finalPage.origin !== url.origin || finalPage.pathname !== url.pathname)
@@ -150,9 +150,28 @@ jobs:
               await page.screenshot({ path: 'spawn-capture/spawn-town-' + seconds + 's.png', timeout: 20000 });
               if (frames.at(-1).blocker && !/loading the game/i.test(frames.at(-1).blocker)) break;
             }
+            // Use the same visible zoom control as a player; no engine or camera injection.
+            let zoomClicks = 0;
+            if (process.platform === 'darwin' && frames.length === 2 && !frames.at(-1).blocker) {
+              for (let n = 0; n < 7; n++) {
+                let zoom;
+                for (const frame of page.frames()) {
+                  const control = frame.getByText(/^[＋+]$/, { exact: true });
+                  if (await control.count() === 1 && await control.isVisible()) { zoom = control; break; }
+                }
+                if (!zoom) break;
+                try { await zoom.click({ timeout: 3500 }); } catch { break; }
+                zoomClicks++;
+                await new Promise(resolve => setTimeout(resolve, 450));
+                if (zoomClicks === 4 || zoomClicks === 6 || zoomClicks === 7) {
+                  await new Promise(resolve => setTimeout(resolve, 600));
+                  await page.screenshot({ path: 'spawn-capture/spawn-town-fountain-' + zoomClicks + '.png' });
+                }
+              }
+            }
             const report = {
               platform: process.platform, responseStatus: response?.status(), title: await page.title(),
-              graphics, browserGpu, gpuMessages, frames, errors,
+              graphics, browserGpu, gpuMessages, frames, zoomClicks, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
