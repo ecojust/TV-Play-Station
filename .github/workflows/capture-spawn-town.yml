@@ -152,7 +152,7 @@ jobs:
               if (frames.at(-1).blocker && !/loading the game/i.test(frames.at(-1).blocker)) break;
             }
             // Use the same visible zoom control as a player; no engine or camera injection.
-            let zoomClicks = 0;
+            let zoomAttempts = 0;
             if (process.platform === 'darwin' && frames.length === 2 && !frames.at(-1).blocker) {
               for (let n = 0; n < 7; n++) {
                 let zoom;
@@ -160,19 +160,26 @@ jobs:
                   const control = frame.getByText(/^[＋+]$/, { exact: true });
                   if (await control.count() === 1 && await control.isVisible()) { zoom = control; break; }
                 }
-                if (!zoom) break;
-                try { await zoom.click({ timeout: 3500 }); } catch { break; }
-                zoomClicks++;
+                try {
+                  if (zoom) await zoom.click({ timeout: 3500 });
+                  else {
+                    // Native authored HUD may not expose DOM text. Equal is the
+                    // published game's own zoom-in shortcut (townKeys.js).
+                    if (graphics.webgpuFallback !== false) break;
+                    await page.keyboard.press('Equal', { delay: 160 });
+                  }
+                } catch { break; }
+                zoomAttempts++;
                 await new Promise(resolve => setTimeout(resolve, 450));
-                if (zoomClicks === 4 || zoomClicks === 6 || zoomClicks === 7) {
+                if (zoomAttempts === 4 || zoomAttempts === 6 || zoomAttempts === 7) {
                   await new Promise(resolve => setTimeout(resolve, 600));
-                  await page.screenshot({ path: 'spawn-capture/spawn-town-fountain-' + zoomClicks + '.png' });
+                  await page.screenshot({ path: 'spawn-capture/spawn-town-fountain-' + zoomAttempts + '.png' });
                 }
               }
             }
             const report = {
               platform: process.platform, responseStatus: response?.status(), title: await page.title(),
-              graphics, browserGpu, gpuMessages, frames, zoomClicks, errors,
+              graphics, browserGpu, gpuMessages, frames, zoomAttempts, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
