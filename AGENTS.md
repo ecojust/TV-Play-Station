@@ -30,7 +30,8 @@
 
 ## Spawn 线上画面云端采集
 
-- 使用 [Capture Spawn town reference](.github/workflows/capture-spawn-town.yml) 的 `workflow_dispatch`。优先选 `macos-15`；这是已验证用 Apple Metal 完整渲染《城镇模拟·繁荣or衰败》的 GitHub 托管 runner。Linux／Windows 选项用于排障，不把软件回退画面当参考。换游戏时核对授权和发布 URL，只抓取明确允许的作品。
+- 使用 [Visual QA](.github/workflows/capture-spawn-town.yml) 的 `workflow_dispatch`。优先选 `macos-15`；这是已验证用 Apple Metal 完整渲染《城镇模拟·繁荣or衰败》的 GitHub 托管 runner。Linux／Windows 选项用于排障，不把软件回退画面当参考。换游戏时核对授权和发布 URL，只抓取明确允许的作品。
 - 使用专用的最低权限 Spawn Agent。其 token 只存为 GitHub Actions Secret `SPAWN_TOKEN`；仅在截图步骤换取 Spawn 官方一次性浏览器登录链接。不得把 token、一次性链接、Cookie 或会话状态提交到 Git、日志或产物。
 - 打开普通发布链接，不加 `@dev`。留足冷启动时间，分时截图，核对报告中的实际绘制后端；同时人工检查截图是否完整呈现几何、模型、材质、光照和界面。在城镇示例中，红瓦、石板、喷泉水流和人物都应清楚可见。网点预览、加载页、报错图不通过；HTTP 200、HUD 更新或 WebGPU 探测成功也不单独算通过。
+- **GitHub Actions 由发起检查的人跟到结果。** 启动或重跑后立即记录 run ID 和链接，并每隔 **5 秒**主动查询同一运行的状态，直到成功、失败、取消、超时或需要审批；不要等用户提醒，不因排队或已提交任务而结束。查询只读，不重复触发；遇到限流或退避指令时按 GitHub 要求等待并恢复跟踪。如等待跨会话，由能持续运行的任务接手，保留同一 run ID。成功后立即核对产物及实际结果（截图要打开检查），主动交付；失败或阻塞时读取失败步骤和日志，报告具体原因与下一步。不要仅凭绿色状态标为验收通过。
 - 原始截图和诊断放在对应 Actions 运行的产物里，不把生成图或凭据提交进本仓库。给还原项目交付时附运行链接、发布时间或提交、镜头与视口，保留原图。涉及动态特效的验收应补同操作、同进度的短视频或关键帧；具体还原门槛见 [Toy 的 AGENTS.md](https://github.com/ecojust/toy/blob/main/AGENTS.md)。
