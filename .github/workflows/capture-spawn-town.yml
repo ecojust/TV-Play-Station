@@ -82,7 +82,7 @@ jobs:
             ] : ['--enable-unsafe-webgpu', '--mute-audio'],
           });
           try {
-            const page = await browser.newPage({ viewport: { width: 1600, height: 909 }, deviceScaleFactor: 1.28, locale: 'zh-CN' });
+            const page = await browser.newPage({ viewport: { width: 1600, height: 909 }, deviceScaleFactor: 1, locale: 'zh-CN' });
             const errors = [];
             const gpuMessages = {};
             const categories = [
@@ -177,9 +177,23 @@ jobs:
                 }
               }
             }
+            const motion = [];
+            if (zoomAttempts === 7 && graphics.webgpuFallback === false) {
+              const motionStart = await page.evaluate(() => performance.now());
+              for (let seq = 0; seq < 3; seq++) {
+                for (let index = 0; index < 8; index++) {
+                  const atMs = await page.evaluate(() => performance.now()) - motionStart;
+                  const name = 'motion-' + seq + '-' + index + '.jpg';
+                  await page.screenshot({ path: 'spawn-capture/' + name, type: 'jpeg', quality: 82, timeout: 12000 });
+                  motion.push({ seq, index, name, atMs: Math.round(atMs) });
+                  if (index < 7) await new Promise(resolve => setTimeout(resolve, 140));
+                }
+                if (seq < 2) await new Promise(resolve => setTimeout(resolve, 600));
+              }
+            }
             const report = {
               platform: process.platform, responseStatus: response?.status(), title: await page.title(),
-              graphics, browserGpu, gpuMessages, frames, zoomAttempts, errors,
+              graphics, browserGpu, gpuMessages, frames, zoomAttempts, motion, errors,
             };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             // A visible canvas alone is not proof of gameplay. Inspect the PNG.
