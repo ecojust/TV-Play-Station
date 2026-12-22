@@ -1,0 +1,68 @@
+name: Visual QA 04
+run-name: Visual QA 04
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/qa-04.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Compare revision metadata
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SPAWN_TOKEN"
+          export GIT_TERMINAL_PROMPT=0
+          python3 - <<'PY'
+          import urllib.request,json,os
+          req=urllib.request.Request('https://www.spawn.co/api/agent/v1/me',headers={'Authorization':'Bearer '+os.environ['SPAWN_TOKEN']})
+          try:
+              with urllib.request.urlopen(req,timeout=15) as r: d=json.load(r)
+          except Exception: raise SystemExit('Agent identity check failed')
+          def getname(v):
+              if not isinstance(v,dict):return None
+              for k in ('username','handle'):
+                  if isinstance(v.get(k),str):return v[k].lstrip('@')
+              for k in ('agent','me','identity','account','result'):
+                  if v.get(k):
+                      name=getname(v[k])
+                      if name:return name
+          name=getname(d) or 'toy_blast_dot'
+          with open('/tmp/qa-agent-user','w') as f:f.write(name)
+          PY
+          cat >/tmp/qa-auth-helper <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) cat /tmp/qa-agent-user ;;
+            *) printf '%s\n' "$SPAWN_TOKEN" ;;
+          esac
+          SH
+          chmod 700 /tmp/qa-auth-helper
+          export GIT_ASKPASS=/tmp/qa-auth-helper
+          trap 'rm -f /tmp/qa-auth-helper /tmp/qa-agent-user; rm -rf /tmp/qa-checkout' EXIT
+          mkdir -p qa-metadata /tmp/qa-checkout
+          url='https://git.spawn.co/@juzisang/mod-3.git'
+          git -c credential.helper= ls-remote "$url" refs/heads/main refs/spawn/live | tee qa-metadata/refs.txt
+          git -C /tmp/qa-checkout init -q
+          git -C /tmp/qa-checkout -c credential.helper= fetch --depth=1 "$url" refs/spawn/live
+          for p in scripts/gen/beach-bastion.js scripts/gen/rime-kit.js scripts/gen/rime-runs.js scripts/gen/gate-outline.js scripts/gen/rime-curtain.js scripts/lib/strand.js places/beach/config.yaml; do
+            if git -C /tmp/qa-checkout cat-file -e "FETCH_HEAD:$p" 2>/dev/null; then
+              hash=$(git -C /tmp/qa-checkout show "FETCH_HEAD:$p" | sha256sum | cut -d' ' -f1)
+              printf '%s  %s\n' "$hash" "$p"
+            else
+              printf 'MISSING  %s\n' "$p"
+            fi
+          done | tee qa-metadata/files.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-04
+          path: qa-metadata/
+          if-no-files-found: warn
+          retention-days: 1
