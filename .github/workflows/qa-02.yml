@@ -1,0 +1,182 @@
+name: Visual QA 02
+run-name: Visual QA 02
+
+'on':
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Screenshot runner
+        type: choice
+        options: [macos-15, compare, ubuntu-24.04, windows-2025]
+        default: macos-15
+  push:
+    branches: [master]
+    paths: ['.github/workflows/qa-02.yml']
+
+permissions: {}
+
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-15"]' || '["macos-15"]')) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 6
+    steps:
+      - name: Install Mesa Vulkan, Xvfb and CJK fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk mesa-vulkan-drivers xvfb xauth
+          fc-match :lang=zh-cn
+      - name: Install Playwright
+        run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - name: Sign in with Spawn and capture the published game
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p spawn-capture
+          command=(node --input-type=module)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+            test -f "$VK_DRIVER_FILES"
+            command=(xvfb-run -a -s '-screen 0 2048x1164x24' "${command[@]}")
+          fi
+          "${command[@]}" <<'JS'
+          import { chromium } from 'playwright';
+          import { appendFile, writeFile } from 'node:fs/promises';
+
+          const url = new URL('https://www.spawn.co/@juzisang/mod-3');
+          const token = process.env.SPAWN_TOKEN?.trim();
+          delete process.env.SPAWN_TOKEN;
+          if (!token?.startsWith('sak_')) throw new Error('Missing or invalid SPAWN_TOKEN secret format.');
+
+          const mint = await fetch(new URL('/api/agent/v1/login-link', url), {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ next: url.pathname }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+          }).catch(() => { throw new Error('Could not reach the Spawn login API.'); });
+          if (!mint.ok) throw new Error('Spawn login API returned HTTP ' + mint.status + '.');
+          const login = await mint.json().catch(() => null);
+          let loginUrl;
+          try { loginUrl = new URL(login.url, url); } catch { throw new Error('Invalid Spawn login link.'); }
+          if (loginUrl.origin !== url.origin || loginUrl.username || loginUrl.password)
+            throw new Error('Spawn login link points outside the expected origin.');
+
+          const browser = await chromium.launch({
+            channel: 'chrome',
+            chromiumSandbox: true,
+            headless: process.platform !== 'linux',
+            args: process.platform === 'linux' ? [
+              '--enable-unsafe-webgpu',
+              '--use-angle=vulkan',
+              '--enable-features=Vulkan',
+              '--disable-vulkan-surface',
+              '--mute-audio',
+            ] : ['--enable-unsafe-webgpu', '--mute-audio'],
+          });
+          try {
+            const page = await browser.newPage({ viewport: { width: 1600, height: 909 }, deviceScaleFactor: 1, locale: 'zh-CN' });
+            const errors = [];
+            const gpuMessages = {};
+            const categories = [
+              /shader-f16/i, /requestAdapter/i, /requestDevice/i, /device lost/i,
+              /context lost/i, /out of memory/i, /validation error/i,
+              /unsupported feature/i, /could not initialize/i, /WebGPU/i,
+              /Vulkan/i, /WebGL/i, /canvas/i, /Failed to fetch/i,
+            ];
+            page.on('console', message => {
+              if (!['warning', 'error'].includes(message.type())) return;
+              for (const pattern of categories) if (pattern.test(message.text())) {
+                gpuMessages[pattern.source] = (gpuMessages[pattern.source] || 0) + 1;
+              }
+            });
+            const browserGpu = await browser.newBrowserCDPSession()
+              .then(session => session.send('SystemInfo.getInfo'))
+              .then(info => ({
+                webgpu: info.gpu?.featureStatus?.webgpu ?? null,
+                webgl: info.gpu?.featureStatus?.webgl ?? null,
+                devices: info.gpu?.devices?.map(d => ({ vendor: d.vendorString, device: d.deviceString })),
+              }))
+              .catch(() => null);
+            page.on('pageerror', error => {
+              if (errors.length < 12) errors.push(error.name);
+            });
+            let response;
+            try {
+              response = await page.goto(loginUrl.href, { waitUntil: 'domcontentloaded', timeout: 35000 });
+              await page.waitForURL(target => target.origin === url.origin && target.pathname === url.pathname, {
+                timeout: 15000,
+              });
+            } catch {
+              // Navigation exceptions may contain the one-time link; do not print them.
+              throw new Error('Spawn sign-in did not land on the published game page.');
+            }
+            const graphics = await page.evaluate(async () => {
+              const adapter = await Promise.race([
+                navigator.gpu?.requestAdapter()?.catch(() => null),
+                new Promise(resolve => setTimeout(() => resolve(null), 3000)),
+              ]);
+              const gl = document.createElement('canvas').getContext('webgl2');
+              const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+              return {
+                webgpu: !!adapter, webgl2: !!gl,
+                renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+                webgpuVendor: adapter?.info?.vendor || null,
+                webgpuFallback: adapter?.info?.isFallbackAdapter ?? null,
+                webgpuFeatures: adapter ? Array.from(adapter.features).sort() : [],
+              };
+            });
+            const frames = [];
+            const shot = async (name) => {
+              const state = { name, worldShown: await page.locator('html.spawn-world-shown').count() > 0,
+                canvasCount: await page.locator('canvas:visible').count() };
+              frames.push(state);
+              await page.screenshot({ path: 'spawn-capture/' + name + '.png', timeout: 20000 });
+            };
+            await page.waitForTimeout(90000);
+            await shot('01-ready');
+            const hud = page.frameLocator('iframe[data-spawn-kernel-frame]').frameLocator('iframe[data-tome-realm="game"]');
+            const map = hud.locator('button.fmap').first();
+            const hero = hud.locator('button.fhero').first();
+            const play = hud.locator('button.fplay').first();
+            if (await map.isVisible().catch(() => false)) {
+              await map.click({ timeout: 5000 });
+              await page.waitForTimeout(1200);
+            }
+            if (await hero.isVisible().catch(() => false)) {
+              await hero.click({ timeout: 5000 });
+              await page.waitForTimeout(1200);
+              await shot('02-selection');
+            }
+            if (await play.isVisible().catch(() => false)) {
+              if (await play.isEnabled()) {
+                await play.click({ timeout: 5000 });
+                await page.waitForTimeout(60000);
+                await shot('03-gameplay');
+                for (let i = 0; i < 5; i++) {
+                  await page.waitForTimeout(1000);
+                  await shot('04-motion-' + i);
+                }
+              }
+            }
+            const report = { platform: process.platform, responseStatus: response?.status(), graphics, browserGpu, frames, gpuMessages, errors };
+            await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
+            console.log(JSON.stringify(report));
+          } finally {
+            await browser.close();
+          }
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-02-capture-${{ matrix.runner }}
+          path: spawn-capture/
+          if-no-files-found: warn
+          retention-days: 3
