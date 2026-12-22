@@ -7,8 +7,8 @@ run-name: Visual QA 02
       runner:
         description: Screenshot runner
         type: choice
-        options: [macos-26, compare, ubuntu-24.04, windows-2025]
-        default: macos-26
+        options: [macos-15-intel, macos-15, macos-26, macos-26-intel, compare, ubuntu-24.04, windows-2025]
+        default: macos-15-intel
   push:
     branches: [master]
     paths: ['.github/workflows/qa-02.yml']
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-26","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-26"]' || '["macos-26"]')) }}
+        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-15","macos-26","macos-15-intel","macos-26-intel","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-26"]' || '["macos-15-intel"]')) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
