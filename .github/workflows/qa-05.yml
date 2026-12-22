@@ -8,7 +8,7 @@ run-name: Visual QA 05
         description: Screenshot runner
         type: choice
         options: [cross-platform, xcode-27, macos-15-intel, macos-15, macos-26, macos-26-intel, compare, ubuntu-24.04, ubuntu-26.04, windows-2025, windows-2022]
-        default: ubuntu-24.04
+        default: macos-15
   push:
     branches: [master]
     paths: ['.github/workflows/qa-05.yml']
@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -140,64 +140,66 @@ jobs:
                 webgpuFeatures: adapter ? Array.from(adapter.features).sort() : [],
               };
             });
-            const frames = [], results = [];
-            const hud = page.frameLocator('iframe[data-spawn-kernel-frame]').frameLocator('iframe[data-tome-realm="game"]');
+            const frames = [], results = [], diagnostics=[];
             const shot = async (name, data={}) => {
               const state = { name, ...data, worldShown: await page.locator('html.spawn-world-shown').count() > 0,
                 canvasCount: await page.locator('canvas:visible').count() };
               frames.push(state);
               await page.screenshot({ path: 'spawn-capture/' + name + '.png', timeout: 25000 });
             };
-            await page.waitForTimeout(90000);
-            await shot('00-ready');
+            async function visible(selector,timeout=1000){
+              const end=Date.now()+timeout;
+              do{for(const f of page.frames()){try{const l=f.locator(selector).first();if(await l.isVisible())return l;}catch{}}
+              await page.waitForTimeout(300)}while(Date.now()<end);
+              return null;
+            }
+            async function describe(phase){
+              const frameButtons=[];for(const f of page.frames()){try{frameButtons.push({buttons:(await f.locator('button:visible').allTextContents()).map(x=>x.trim()).filter(Boolean).slice(0,40),heroCount:await f.locator('button.fhero').count()})}catch{}}
+              diagnostics.push({phase,frameButtons});
+            }
+            async function currentHero(){
+              for(const f of page.frames()){try{const t=await f.locator('body').innerText({timeout:1200});if(/战旗横扫|Banner Sweep/.test(t)&&/最后誓言|Last Vow/.test(t))return 'aldric';if(/Momentum|动量|势能/.test(t)&&/Rook|鲁克/.test(t))return 'rook'}catch{}}
+              return null;
+            }
+            async function leave(){
+              let exit=await visible('button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("EXIT")',1200);
+              if(exit){await exit.click({timeout:8000});await page.waitForTimeout(2200);return !!await visible('button.fhero',20000)}
+              await page.mouse.click(800,454).catch(()=>{});
+              for(let n=0;n<3;n++){await page.keyboard.press('Escape').catch(()=>{});await page.waitForTimeout(1200);exit=await visible('button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("EXIT"),button[onclick*="menu"]',1200);if(exit){await exit.click({timeout:8000});await page.waitForTimeout(2200);if(await visible('button.fhero',20000))return true;}}
+              await describe('exit-not-found');await shot('exit-not-found');return false;
+            }
+            await page.waitForTimeout(90000);await shot('00-ready');await describe('ready');
             const heroes = ['aldric','rook'];
-            const leave = async () => {
-              await page.keyboard.press('Escape').catch(()=>{});
-              const buttons = hud.locator('button');
-              const labels = await buttons.allTextContents().catch(()=>[]);
-              const exit = hud.getByRole('button',{name:/^(EXIT|退出|离开|返回菜单|返回大厅|Back)$/i}).first();
-              if(await exit.isVisible().catch(()=>false)){await exit.click({timeout:8000});return true;}
-              const fallback=hud.locator('button[onclick*="menu"]').first();
-              if(await fallback.isVisible().catch(()=>false)){await fallback.click({timeout:8000});return true;}
-              return false;
-            };
             for(const name of heroes){
-              const row={hero:name,attempted:[],selected:false,entered:false};
+              const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
-                if(!await hud.locator('button.fhero').first().isVisible().catch(()=>false))await leave().catch(()=>{});
-                await hud.locator('button.fhero').first().waitFor({state:'visible',timeout:90000});
-                const hero=hud.locator('button.fhero[onclick*="'+name+'"]').first();
-                if(!await hero.isVisible())throw new Error('hero-selection-unavailable');
-                await hero.click({timeout:8000});await page.waitForTimeout(700);row.selected=true;
-                await shot(name+'-selection',{hero:name});
-                const play=hud.locator('button.fplay').first();await play.click({timeout:12000});row.entered=true;
-                await page.waitForTimeout(45000);
+                let pick=await visible('button.fhero',2000);
+                const current=await currentHero();
+                if(!pick&&current===name){row.resumed=true;row.selected=true;row.entered=true;await shot(name+'-resume',{hero:name});}
+                else{
+                  if(!pick){await leave();pick=await visible('button.fhero',25000);}
+                  if(!pick)throw new Error('hero-picker-unavailable');
+                  const hero=await visible('button.fhero[onclick*="'+name+'"]',10000);if(!hero)throw new Error('hero-selection-unavailable');
+                  await hero.click({timeout:8000});await page.waitForTimeout(700);row.selected=true;await shot(name+'-selection',{hero:name});
+                  const play=await visible('button.fplay',10000);if(!play)throw new Error('play-unavailable');await play.click({timeout:12000});row.entered=true;await page.waitForTimeout(45000);
+                }
                 await shot(name+'-ready',{hero:name});
                 await page.mouse.click(800,454);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(4200);await page.keyboard.up('w');
-                await shot(name+'-position',{hero:name});
+                await page.keyboard.down('w');await page.waitForTimeout(5500);await page.keyboard.up('w');await shot(name+'-position',{hero:name});
                 for(const action of ['attack','q','alt','e','r']){
                   const start=Date.now();
-                  if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});
-                  else await page.keyboard.down(action);
-                  await page.waitForTimeout(120);
-                  await shot(name+'-'+action+'-cast',{hero:name,action,tMs:Date.now()-start});
-                  if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});
-                  else await page.keyboard.up(action);
-                  for(const [label,delay] of [['onset',250],['impact',450],['sustain',900],['decay',1500]]){
-                    await page.waitForTimeout(delay);
-                    await shot(name+'-'+action+'-'+label,{hero:name,action,tMs:Date.now()-start});
-                  }
-                  row.attempted.push(action);
-                  await page.waitForTimeout(700);
+                  if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
+                  await page.waitForTimeout(120);await shot(name+'-'+action+'-cast',{hero:name,action,tMs:Date.now()-start});
+                  if(name==='rook'&&action==='r')await page.waitForTimeout(650);
+                  if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
+                  for(const [label,delay] of [['onset',250],['impact',450],['sustain',900],['decay',1500]]){await page.waitForTimeout(delay);await shot(name+'-'+action+'-'+label,{hero:name,action,tMs:Date.now()-start});}
+                  row.attempted.push(action);await page.waitForTimeout(700);
                 }
                 row.left=await leave();
               }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
-              results.push(row);
-              await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames},null,2));
-              if(row.failure)break;
+              results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure)break;
             }
-            const report = { runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, gpuMessages, errors };
+            const report = { runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             console.log(JSON.stringify(report));
           } finally {
