@@ -7,8 +7,8 @@ run-name: Visual QA 02
       runner:
         description: Screenshot runner
         type: choice
-        options: [macos-15, compare, ubuntu-24.04, windows-2025]
-        default: macos-15
+        options: [macos-26, compare, ubuntu-24.04, windows-2025]
+        default: macos-26
   push:
     branches: [master]
     paths: ['.github/workflows/qa-02.yml']
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-15"]' || '["macos-15"]')) }}
+        runner: ${{ fromJSON(contains(fromJSON('["ubuntu-24.04","macos-26","windows-2025"]'), inputs.runner) && format('["{0}"]', inputs.runner) || (inputs.runner == 'compare' && '["ubuntu-24.04","macos-26"]' || '["macos-26"]')) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -50,7 +50,7 @@ jobs:
           import { chromium } from 'playwright';
           import { appendFile, writeFile } from 'node:fs/promises';
 
-          const url = new URL('https://www.spawn.co/@juzisang/mod-3');
+          const url = new URL('https://www.spawn.co/@izkimar/league-of-spawn/@juzisang/mod-3');
           const token = process.env.SPAWN_TOKEN?.trim();
           delete process.env.SPAWN_TOKEN;
           if (!token?.startsWith('sak_')) throw new Error('Missing or invalid SPAWN_TOKEN secret format.');
@@ -111,7 +111,7 @@ jobs:
             let response;
             try {
               response = await page.goto(loginUrl.href, { waitUntil: 'domcontentloaded', timeout: 35000 });
-              await page.waitForURL(target => target.origin === url.origin && target.pathname === url.pathname, {
+              await page.waitForURL(target => target.origin === url.origin && target.pathname.endsWith('/@juzisang/mod-3'), {
                 timeout: 15000,
               });
             } catch {
