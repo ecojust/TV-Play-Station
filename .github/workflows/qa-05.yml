@@ -8,7 +8,7 @@ run-name: Visual QA 05
         description: Screenshot runner
         type: choice
         options: [cross-platform, xcode-27, macos-15-intel, macos-15, macos-26, macos-26-intel, compare, ubuntu-24.04, ubuntu-26.04, windows-2025, windows-2022]
-        default: macos-15
+        default: ubuntu-24.04
   push:
     branches: [master]
     paths: ['.github/workflows/qa-05.yml']
@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-15]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
