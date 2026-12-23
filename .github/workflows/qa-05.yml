@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-15]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -176,6 +176,27 @@ jobs:
               if(last)await writeFile('spawn-capture/'+hero+'-render-not-ready.png',last);
               return {ready:false,checks};
             }
+            async function viewDither(){
+              const png=PNG.sync.read(await page.screenshot({type:'png',timeout:25000})),W=png.width,H=png.height;
+              const values=[];const lum=(x,y)=>{const i=(y*W+x)*4;return .2126*png.data[i]+.7152*png.data[i+1]+.0722*png.data[i+2]};
+              for(let y=Math.floor(.13*H);y+8<Math.floor(.75*H);y+=8)for(let x=Math.floor(.18*W);x+8<Math.floor(.81*W);x+=8){
+                let sum=0,dx=0,dy=0;for(let j=0;j<8;j++)for(let i=0;i<8;i++){const l=lum(x+i,y+j);sum+=l;if(i<7)dx+=Math.abs(l-lum(x+i+1,y+j));if(j<7)dy+=Math.abs(l-lum(x+i,y+j+1))}
+                if(sum/64>45&&sum/64<215)values.push(dx/56+dy/56);
+              }
+              values.sort((a,b)=>a-b);return values.length?values[Math.floor(values.length/2)]:null;
+            }
+            async function reframeOrdinarily(row,name){
+              row.ditherChecks=[];for(let i=0;i<4;i++){
+                const median=await viewDither();row.ditherChecks.push({attempt:i,median});
+                if(median!==null&&median<20)return;
+                // A near gate's original dithering is valid scene behavior but blocks FX scoring.
+                // Move normally rather than removing geometry, changing rendering or teleporting.
+                await page.keyboard.down('s');await page.waitForTimeout(500);await page.keyboard.up('s');
+                if(i===1){await page.keyboard.down('d');await page.waitForTimeout(400);await page.keyboard.up('d')}
+                await page.waitForTimeout(300);
+              }
+              await shot(name+'-possibly-obscured',{hero:name,reason:'dither check still high; manually review, not automatic acceptance'});
+            }
             async function currentHero(){
               for(const f of page.frames()){try{const t=await f.locator('body').innerText({timeout:1200});if(/战旗横扫|Banner Sweep/.test(t)&&/最后誓言|Last Vow/.test(t))return 'aldric';if(/Momentum|动量|势能/.test(t)&&/Rook|鲁克/.test(t))return 'rook'}catch{}}
               return null;
@@ -306,7 +327,7 @@ jobs:
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(800,454);await page.mouse.click(800,454);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');await shot(name+'-position',{hero:name});
+                await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});
                 for(const action of ['attack','q','alt','e']){
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
