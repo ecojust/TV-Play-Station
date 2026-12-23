@@ -54,6 +54,7 @@ jobs:
           import { chromium } from 'playwright';
           import { appendFile, writeFile } from 'node:fs/promises';
           import { PNG } from 'pngjs';
+          import { execFileSync } from 'node:child_process';
 
           const url = new URL('https://www.spawn.co/@izkimar/league-of-spawn/@juzisang/mod-3');
           const token = process.env.SPAWN_TOKEN?.trim();
@@ -70,6 +71,14 @@ jobs:
             if(hit)for(const k of ['id','worldId','appId','version','liveSha','liveCommit','publishedCommit','publishedVersion','commitSha','sourceCommit','publishedSha']){const v=hit[k];if((typeof v==='number'||typeof v==='string'&&/^[a-zA-Z0-9._-]{1,100}$/.test(v)))fields[k]=v;}
             sourceVersion={verified:Object.values(fields).includes('8581234cec776b606a7352d474d84d36a08ea44d'),http:meRes.status,matchedWorld:!!hit,fields};
           }catch{sourceVersion={verified:false,error:'official-version-metadata-unavailable'}}
+          // Official Spawn documentation states the linked agent token is the git password.
+          // Use a process-local header only for the approved repository; never log it.
+          try{
+            const hdr='Authorization: Basic '+Buffer.from('toy_blast_dot:'+token).toString('base64');
+            const out=execFileSync('git',['-c','http.followRedirects=false','ls-remote','https://git.spawn.co/@juzisang/mod-3.git','refs/spawn/live'],{timeout:15000,encoding:'utf8',env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'http.extraHeader',GIT_CONFIG_VALUE_0:hdr},stdio:['ignore','pipe','ignore']});
+            const sha=out.match(/^([a-f0-9]{40})\s+refs\/spawn\/live\s*$/m)?.[1]??null;
+            sourceVersion={...sourceVersion,liveSha:sha,verified:sha==='8581234cec776b606a7352d474d84d36a08ea44d',gitRead:true};
+          }catch{sourceVersion={...sourceVersion,gitRead:false}}
           await writeFile('spawn-capture/source-version.json',JSON.stringify(sourceVersion,null,2));
           const mint = await fetch(new URL('/api/agent/v1/login-link', url), {
             method: 'POST',
@@ -324,7 +333,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['malakor','seris'];
+            const heroes = ['sniper','ysolde'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -372,15 +381,15 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(480,270);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of name==='seris'?['e']:['attack','q','alt','e']){
-                  if(name==='sniper'&&action==='q'){await page.mouse.move(800,640,{steps:8});await page.waitForTimeout(700);await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true});}
+                for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
+                  if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(480,270);await page.mouse.move(480,425,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&['malakor','veyran'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
+                if(!charged&&['sniper','ysolde'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
