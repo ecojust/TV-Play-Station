@@ -252,7 +252,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['vaelor','kaelthas','thrall','vespera'];
+            const heroes = ['axe','sniper','jaina','ysolde'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -288,7 +288,7 @@ jobs:
                 row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
                 const normalize=t=>t.replace(/\s+/g,'');
                 // Picker and battle HUD have separate Chinese localization strings. A known actual battle HUD signature confirms Vaelor.
-                const knownBattleNames={vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须']};
+                const knownBattleNames={vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔']};
                 row.expectedBattleSkills=knownBattleNames[name]??[];
                 row.hudMatches=[...new Set([...(row.expectedSkills??[]),...row.expectedBattleSkills])].filter(t=>row.actualHud&&normalize(row.actualHud).includes(normalize(t)));
                 row.identityConfirmed=row.hudMatches.length>=2;
@@ -307,7 +307,7 @@ jobs:
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&name==='vaelor'&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
+                if(!charged&&name==='axe'&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
