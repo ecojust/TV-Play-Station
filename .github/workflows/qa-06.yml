@@ -447,7 +447,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['sniper'];
+            const heroes = ['rubick'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -483,7 +483,7 @@ jobs:
                 row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
                 const normalize=t=>t.replace(/\s+/g,'');
                 // Picker and battle HUD have separate Chinese localization strings. A known actual battle HUD signature confirms Vaelor.
-                const knownBattleNames={ansel:['愈合之光','香炉','禁令','晨光初现'],vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏'],sniper:['铁雨','稳定瞄准','火药反冲','精准狙击']};
+                const knownBattleNames={rubick:['汲取弹','无形之手','奥术庇护','借来之力'],ansel:['愈合之光','香炉','禁令','晨光初现'],vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏'],sniper:['铁雨','稳定瞄准','火药反冲','精准狙击']};
                 row.expectedBattleSkills=knownBattleNames[name]??[];
                 row.hudMatches=[...new Set([...(row.expectedSkills??[]),...row.expectedBattleSkills])].filter(t=>row.actualHud&&normalize(row.actualHud).includes(normalize(t)));
                 row.identityConfirmed=row.hudMatches.length>=2;
@@ -496,7 +496,7 @@ jobs:
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 // Keep the original spawn camera back from the gate when comparing a fast censer flight.
                 row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();if(name==='vespera')await approachVesperaCombat(row);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of ['q','e']){
+                for(const action of ['e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};if(name==='vespera'&&action==='e'){await aimVisibleOpponent(row);row.castAim[action]=row.visibleAim;}else row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
