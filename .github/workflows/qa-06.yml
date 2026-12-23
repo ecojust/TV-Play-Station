@@ -151,8 +151,8 @@ jobs:
             async function walkNearFriendlyDoor(){
               const trace=[];let current=await pose();
               for(let i=0;i<9;i++){
-                const x=xOf(current);trace.push({at:Date.now(),pose:current});if(x===null||Math.abs(x-117.7)<1)break;
-                const key=x>117.7?'w':'s',hold=Math.max(450,Math.min(1800,Math.round(Math.abs(x-117.7)*440)));
+                const x=xOf(current);trace.push({at:Date.now(),pose:current});if(x===null||Math.abs(x-116.4)<.35)break;
+                const key=x>116.4?'w':'s',hold=Math.max(300,Math.min(1800,Math.round(Math.abs(x-116.4)*750)));
                 await page.keyboard.down(key);await page.waitForTimeout(hold);await page.keyboard.up(key);await page.waitForTimeout(350);current=await pose();
               }
               return {trace,final:current};
@@ -293,7 +293,7 @@ jobs:
               const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
             }
             async function captureClip(hero,action){
-              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[],poses=[];
+              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[],poses=[];const self=action==='q-self',key=self?'q':action;
               const onFrame=event=>{
                 void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
                 const at=Date.now(),interval=castAt===null||at-castAt<2600?33:110;if(at-last<interval||seq>=240)return;last=at;
@@ -304,21 +304,21 @@ jobs:
               cdp.on('Page.screencastFrame',onFrame);
               try{
                 await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:1280,maxHeight:720,everyNthFrame:1});
-                await page.waitForTimeout(300);castAt=Date.now();inputs.push({action,down:true,wallMs:0});
-                if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
+                await page.waitForTimeout(300);if(self){await page.keyboard.down('Alt');await page.waitForTimeout(100);}castAt=Date.now();if(self)inputs.push({action:'selfcast',modifier:'Alt',down:true,wallMs:-100});inputs.push({action,down:true,wallMs:0});
+                if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(key);
                 await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
-                if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
-                inputs.push({action,down:false,wallMs:Date.now()-castAt});
+                if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(key);
+                inputs.push({action,down:false,wallMs:Date.now()-castAt});if(self){await page.keyboard.up('Alt');inputs.push({action:'selfcast',modifier:'Alt',down:false,wallMs:Date.now()-castAt});}
                 if(hero==='ysolde'&&action==='e'){
                   await page.waitForTimeout(350);
                   await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});
-                  await page.waitForTimeout(1700);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});
-                  const at=Date.now()-castAt,moved=await pose();poses.push({phase:'after-w-before-recast',at,readFinished:Date.now()-castAt,pose:moved});
-                  if(xOf(moved)!==null&&xOf(moved)>114.3&&Date.now()-castAt<2800){await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});await page.waitForTimeout(650);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});}
+                  await page.waitForTimeout(2400);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});
+                  // A CLI read can take five seconds; never block a four-second recast on it.
+                  const at=Date.now()-castAt,movedPromise=pose().then(p=>poses.push({phase:'requested-before-recast',at,readFinished:Date.now()-castAt,pose:p}));
                   await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(130);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});
-                  await page.waitForTimeout(350);const at2=Date.now()-castAt;poses.push({phase:'after-recast',at:at2,pose:await pose(),readFinished:Date.now()-castAt});
+                  await page.waitForTimeout(350);const at2=Date.now()-castAt;const afterPromise=pose().then(p=>poses.push({phase:'requested-after-recast',at:at2,readFinished:Date.now()-castAt,pose:p}));await Promise.all([movedPromise,afterPromise]);
                 }
-                await page.waitForTimeout(action==='e'?9000:action==='q'?16000:6200);
+                await page.waitForTimeout(action==='e'?9000:action==='q'?16000:action==='q-self'?8000:6200);
               }finally{
                 await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
                 clips.push({hero,action,castAt,inputs,poses,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
@@ -374,7 +374,7 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
+                for(const action of name==='ysolde'?['q-self','e']:['q','alt','e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.poseBefore[action]=await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
