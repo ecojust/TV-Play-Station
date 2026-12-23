@@ -228,37 +228,43 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['varkas','solvar','tenzo','seris'];
+            const heroes = ['varkas','lysara','zephira','ylva'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
                 let pick=await visible('button.fhero',2000);
                 const current=await currentHero();
-                if(!pick&&current===name){row.resumed=true;row.selected=true;row.entered=true;await shot(name+'-resume',{hero:name});}
+                if(!pick&&current===name&&await visible('#cf .hand .ult',5000)){row.resumed=true;row.selected=true;row.entered=true;await shot(name+'-resume',{hero:name});}
                 else{
                   if(!pick){await leave();pick=await visible('button.fhero',25000);}
                   if(!pick)throw new Error('hero-picker-unavailable');
                   const hero=await visible('button.fhero[onclick*="'+name+'"]',10000);if(!hero)throw new Error('hero-selection-unavailable');
                   await hero.click({timeout:8000});await page.waitForTimeout(700);row.selected=true;await shot(name+'-selection',{hero:name});
-                  const play=await visible('button.fplay',10000);if(!play)throw new Error('play-unavailable');await play.click({timeout:12000});row.entered=true;await page.waitForTimeout(45000);
+                  let hud=null;
+                  for(let attempt=0;attempt<3&&!hud;attempt++){
+                    const play=await visible('button.fplay',10000);if(play)await play.click({timeout:12000});
+                    hud=await visible('#cf .hand .ult',25000);
+                  }
+                  if(!hud){await shot(name+'-no-battle-hud',{hero:name});throw new Error('actual-battle-hud-not-visible');}
+                  row.entered=true;await page.waitForTimeout(22000);
                 }
-                await shot(name+'-ready',{hero:name});
+                if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});
                 await page.mouse.click(800,454);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5500);await page.keyboard.up('w');await shot(name+'-position',{hero:name});
                 for(const action of ['attack','q','alt','e']){
-                  await captureClip(name,action);
+                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&name==='varkas')charged=await tryEngage(row,name);
+                if(!charged&&name==='varkas'&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 row.left=await leave();
               }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
-              results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure)break;
+              results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure&&await visible('#cf .hand .ult',1000))await leave().catch(()=>false);
             }
             const report = { runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
