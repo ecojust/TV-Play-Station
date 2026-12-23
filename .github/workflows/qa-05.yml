@@ -26,7 +26,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 22
+    timeout-minutes: 25
     steps:
       - name: Install Mesa Vulkan, Xvfb and CJK fonts
         if: runner.os == 'Linux'
@@ -35,9 +35,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk mesa-vulkan-drivers vulkan-tools xvfb xauth
           fc-match :lang=zh-cn
       - name: Install Playwright
-        run: npm install --no-save --ignore-scripts playwright@1.58.2
+        run: npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
       - name: Sign in with Spawn and capture the published game
-        timeout-minutes: 18
+        timeout-minutes: 21
         env:
           SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
           MATRIX_RUNNER: ${{ matrix.runner }}
@@ -53,6 +53,7 @@ jobs:
           "${command[@]}" <<'JS'
           import { chromium } from 'playwright';
           import { appendFile, writeFile } from 'node:fs/promises';
+          import { PNG } from 'pngjs';
 
           const url = new URL('https://www.spawn.co/@izkimar/league-of-spawn/@juzisang/mod-3');
           const token = process.env.SPAWN_TOKEN?.trim();
@@ -158,6 +159,23 @@ jobs:
               const frameButtons=[];for(const f of page.frames()){try{frameButtons.push({buttons:(await f.locator('button:visible').allTextContents()).map(x=>x.trim()).filter(Boolean).slice(0,40),heroCount:await f.locator('button.fhero').count()})}catch{}}
               diagnostics.push({phase,frameButtons});
             }
+            // The public page can set world-shown before the original models and terrain textures render.
+            // Gate reference captures by observed screenshot detail, not just a timer or DOM flag.
+            async function waitRendered(hero){
+              const end=Date.now()+125000,checks=[];let consecutive=0,last=null;
+              do{
+                last=await page.screenshot({type:'png',timeout:25000});
+                const png=PNG.sync.read(last),W=png.width,H=png.height,lum=(x,y)=>{let i=(Math.min(H-1,Math.floor(y*H/227))*W+Math.min(W-1,Math.floor(x*W/400)))*4;return png.data[i]*.2126+png.data[i+1]*.7152+png.data[i+2]*.0722};
+                // Same central ROI calibrated on actual blank Vaelor and fully-rendered original scenes.
+                let n=0,sum=0,sq=0,dark=0,edges=0,ec=0;for(let y=55;y<185;y++)for(let x=85;x<315;x++){const l=lum(x,y);n++;sum+=l;sq+=l*l;if(l<95)dark++;if(x<314){edges+=Math.abs(l-lum(x+1,y))>10?1:0;ec++;}if(y<184){edges+=Math.abs(l-lum(x,y+1))>10?1:0;ec++;}}
+                const stats={dark:dark/n,edge:2*edges/ec,sd:Math.sqrt(Math.max(0,sq/n-(sum/n)**2))};checks.push(stats);
+                if(stats.dark>.12&&stats.edge>.30&&stats.sd>38)consecutive++;else consecutive=0;
+                if(consecutive>=2){await writeFile('spawn-capture/'+hero+'-ready-rendered.png',last);return {ready:true,checks};}
+                await page.waitForTimeout(4000);
+              }while(Date.now()<end);
+              if(last)await writeFile('spawn-capture/'+hero+'-render-not-ready.png',last);
+              return {ready:false,checks};
+            }
             async function currentHero(){
               for(const f of page.frames()){try{const t=await f.locator('body').innerText({timeout:1200});if(/战旗横扫|Banner Sweep/.test(t)&&/最后誓言|Last Vow/.test(t))return 'aldric';if(/Momentum|动量|势能/.test(t)&&/Rook|鲁克/.test(t))return 'rook'}catch{}}
               return null;
@@ -194,9 +212,10 @@ jobs:
               await shot(hero+'-route-flank',{hero});
               await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(14500);await page.keyboard.up('w');await page.keyboard.up('Shift');
               await shot(hero+'-route-forward',{hero});
-              for(let attempt=0;attempt<9;attempt++){
+              for(let attempt=0;attempt<12;attempt++){
                 const charge=await readUltimate();row.chargeChecks.push(charge);
                 if(charge.ready||charge.percent===100)return true;
+                if(charge.percent===null||!await visible('#cf .hand .ult',1200))return false;
                 if(attempt%3===1){await page.keyboard.down('a');await page.waitForTimeout(700);await page.keyboard.up('a')}
                 if(attempt%3===2){await page.keyboard.down('d');await page.waitForTimeout(1400);await page.keyboard.up('d')}
                 await page.keyboard.down('w');await page.keyboard.down('Shift');
@@ -213,17 +232,17 @@ jobs:
               const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[];
               const onFrame=event=>{
                 void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
-                const at=Date.now();if(at-last<90||seq>=95)return;last=at;
+                const at=Date.now(),interval=castAt===null||at-castAt<2600?33:110;if(at-last<interval||seq>=155)return;last=at;
                 const file=hero+'-'+action+'-seq-'+String(seq++).padStart(3,'0')+'.jpg';
                 samples.push({file,tMs:at,frameTimestamp:event.metadata?.timestamp??null});
                 pending.push(writeFile('spawn-capture/'+file,Buffer.from(event.data,'base64')));
               };
               cdp.on('Page.screencastFrame',onFrame);
               try{
-                await cdp.send('Page.startScreencast',{format:'jpeg',quality:85,maxWidth:1600,maxHeight:909,everyNthFrame:1});
+                await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:1600,maxHeight:909,everyNthFrame:1});
                 await page.waitForTimeout(300);castAt=Date.now();
                 if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
-                await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:120);
+                await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:action==='attack'?650:120);
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
                 await page.waitForTimeout(action==='e'?7000:6200);
               }finally{
@@ -233,7 +252,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['vaelor','liming','ansel','rubick'];
+            const heroes = ['vaelor','kaelthas','thrall','vespera'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -264,7 +283,7 @@ jobs:
                   if(!hud){await shot(name+'-no-battle-hud',{hero:name});throw new Error('actual-battle-hud-not-visible');}
                   row.entered=true;await page.waitForTimeout(22000);
                 }
-                if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});
+                if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});row.renderGate=await waitRendered(name);if(!row.renderGate.ready)throw new Error('scene-not-fully-rendered');
                 const damage=await visible('#hero-damage',5000);
                 row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
                 const normalize=t=>t.replace(/\s+/g,'');
@@ -288,7 +307,7 @@ jobs:
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&name==='vaelor'&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
+                if(!charged&&name==='vaelor'&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
