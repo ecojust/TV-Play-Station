@@ -352,7 +352,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['mordrake'];
+            const heroes = ['rubick'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -388,7 +388,7 @@ jobs:
                 row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
                 const normalize=t=>t.replace(/\s+/g,'');
                 // Picker and battle HUD have separate Chinese localization strings. A known actual battle HUD signature confirms Vaelor.
-                const knownBattleNames={mordrake:['守望之钩','引路提灯','横扫','囚笼'],vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏'],sniper:['铁雨','稳定瞄准','火药反冲','精准狙击']};
+                const knownBattleNames={rubick:['汲取弹','无形之手','奥术庇护','借来之力'],mordrake:['守望之钩','引路提灯','横扫','囚笼'],vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏'],sniper:['铁雨','稳定瞄准','火药反冲','精准狙击']};
                 row.expectedBattleSkills=knownBattleNames[name]??[];
                 row.hudMatches=[...new Set([...(row.expectedSkills??[]),...row.expectedBattleSkills])].filter(t=>row.actualHud&&normalize(row.actualHud).includes(normalize(t)));
                 row.identityConfirmed=row.hudMatches.length>=2;
@@ -400,7 +400,7 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of ['e-cancel','e-push','e-pull']){
+                for(const action of ['e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);
                   if(name==='mordrake'&&action==='e-push'){await page.keyboard.down('d');await page.waitForTimeout(1700);await page.keyboard.up('d');await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(20000);await page.keyboard.up('w');await page.keyboard.up('Shift');await shot('mordrake-approach',{hero:name});}
@@ -412,7 +412,7 @@ jobs:
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
                 if(!charged&&['sniper','ysolde'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
-                if(charged&&name!=='mordrake'){await captureClip(name,'r');row.attempted.push('r');}
+                if(charged&&name==='sniper'){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 row.left=await leave();
