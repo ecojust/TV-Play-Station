@@ -27,13 +27,13 @@ jobs:
           const baseDocs=await baseResponse.json();const headings=baseDocs.sections??[];
           const names=headings.map(h=>typeof h==='string'?h:(h.heading??h.title??h.section??h.name??'')).filter(Boolean);
           results.push({section:'headings',status:baseResponse.status,headings:names});
-          for(const section of names.filter(h=>/object|transform|rotation|schema|spawn|tween/i.test(h)).slice(0,18)){
+          for(const section of names.filter(h=>/particle|effect|sprite|material|fx|texture/i.test(h)).slice(0,18)){
             url.searchParams.set('section',section);
             const r=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
             if(!r.ok){results.push({section,status:r.status});continue}
             const d=await r.json(),s=typeof d.tomeApi==='string'?d.tomeApi:JSON.stringify(d.tomeApi??'');
             const lines=s.split('\n'),keep=new Set();
-            for(let i=0;i<lines.length;i++)if(/lookAt|rotation|yaw|pitch|roll|pivot|anchor|quaternion/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
+            for(let i=0;i<lines.length;i++)if(/sprite|smoke.puff|texture|blend|lit|unlit|soft|size|alpha|opacity|color/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
             const excerpt=[...keep].sort((a,b)=>a-b).map(i=>lines[i]).join('\n').slice(0,18000);
             results.push({section,status:r.status,docLength:s.length,keys:Object.keys(d),excerpt})
           }
