@@ -16,46 +16,12 @@ run-name: Visual QA 06
 permissions: {}
 
 jobs:
-  prior:
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    outputs:
-      proceed: ${{ steps.check.outputs.proceed }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=51250881115
-          meta=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{head_sha,status,conclusion,path}')
-          test "$(jq -r .head_sha <<<"$meta")" = b899db9b620368288a875e1b416185d69e2f877a
-          test "$(jq -r .path <<<"$meta")" = ".github/workflows/qa-06.yml"
-          status=$(jq -r .status <<<"$meta")
-          result=$(jq -r .conclusion <<<"$meta")
-          if [ "$status" = queued ]; then
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run/cancel" >/dev/null
-            for attempt in {1..60}; do
-              status=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq .status)
-              [ "$status" = completed ] && break
-              sleep 5
-            done
-            result=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq .conclusion)
-          fi
-          if [ "$status" = completed ] && [ "$result" != success ]; then
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "Prior QA: $status/$result; no overlapping client sessions."
   capture:
-    needs: prior
-    if: needs.prior.outputs.proceed == 'true'
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -68,8 +34,6 @@ jobs:
           export PATH="$HOME/.bun/bin:$PATH"
           bun add -g https://www.spawn.co/agent/spawnco-client.tgz
           npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
           spawn client install-browser
       - name: Capture reference session
         timeout-minutes: 21
@@ -114,7 +78,7 @@ jobs:
           const clientCall=(args,timeout=25000)=>execFileSync('spawn',['client',...args],{encoding:'utf8',timeout,env:clientEnv,stdio:['ignore','pipe','ignore'],maxBuffer:1024*1024});
           // Use the official rendered body, not state injection. Capture only own numeric pose.
           let joinText;
-          try{joinText=clientCall(['join',url.href,'--render','cpu','--width','1280','--height','720','--ttl','1200'],240000)}catch{throw new Error('Official rendered client join failed');}
+          try{joinText=clientCall(['join',url.href,'--render','gpu','--width','1280','--height','720','--ttl','1200'],240000)}catch{throw new Error('Official rendered client join failed');}
           const portOf=t=>t?.match(/http:\/\/(?:127\.0\.0\.1|localhost):(\d{2,5})(?:\b|\/)/)?.[1]??null;
           let port=portOf(joinText);
           if(!port)try{port=portOf(clientCall(['status']))}catch{}
