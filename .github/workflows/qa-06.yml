@@ -16,12 +16,67 @@ run-name: Visual QA 06
 permissions: {}
 
 jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p qa-reference
+          node --input-type=module <<'JS'
+          import { writeFile } from 'node:fs/promises';
+          /**
+           * Read the official SDK reference for the already-authorized source world.
+           * Read-only get; returns only relevant FX reference sections, no account
+           * metadata or token. Run on the same authorized native QA runner.
+           */
+          async function readNativeFxReference(origin,worldId,token){
+            if(!/^[a-f0-9-]{36}$/i.test(worldId)||!token?.startsWith("sak_"))return {verified:false,reason:"invalid approved world/token format"};
+            const base=new URL("/api/sdk/v1/"+worldId+"/agent/docs",origin);
+            const get=async url=>{
+              const r=await fetch(url,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(20000)});
+              return {status:r.status,data:r.ok?await r.json():null};
+            };
+            const first=await get(base);
+            if(!first.data)return {verified:false,status:first.status};
+            const sectionNames=(first.data.sections??[]).map(s=>typeof s==="string"?s:s?.heading??s?.name??s?.title).filter(s=>typeof s==="string"&&s.length<150);
+            const relevant=sectionNames.filter(s=>/effect|particle|sprite|\bfx\b/i.test(s)).slice(0,4);
+            const sections=[];
+            for(const name of relevant){
+              const u=new URL(base);u.searchParams.set("section",name);
+              const row=await get(u);
+              const text=typeof row.data?.tomeApi==="string"?row.data.tomeApi:JSON.stringify(row.data?.tomeApi??"");
+              // Save only context near documented texture/stretch/alignment terms.
+              const lines=text.split("\n"), selected=new Set();
+              for(let i=0;i<lines.length;i++)if(/stretch|align.*velocity|texture[s\/]|ember|smoke-puff|built.in.*texture/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)selected.add(j);
+              sections.push({name,status:row.status,excerpt:[...selected].sort((a,b)=>a-b).map(i=>lines[i]).join("\n").slice(0,16000)});
+            }
+            return {verified:true,status:first.status,sectionNames,relevant:sections};
+          }
+          
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_'))throw new Error('Missing or invalid configured token');
+          let result;
+          try { result=await readNativeFxReference("https://www.spawn.co","102c057f-a1f4-43fd-afed-1fe62c11eece",token); }
+          catch { result={verified:false,reason:"reference unavailable"}; }
+          await writeFile("qa-reference/fx-reference.json",JSON.stringify(result,null,2));
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-06-reference
+          path: qa-reference/
+          if-no-files-found: warn
+          retention-days: 3
   capture:
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-15]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
