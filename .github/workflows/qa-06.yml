@@ -392,7 +392,7 @@ jobs:
                 await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:1280,maxHeight:720,everyNthFrame:1});
                 await page.waitForTimeout(300);let modifierAt=null;if(self){modifierAt=Date.now();await page.keyboard.down('Alt');await page.waitForTimeout(1000);}castAt=Date.now();if(self)inputs.push({action:'selfcast',modifier:'Alt',down:true,wallMs:modifierAt-castAt});inputs.push({action,down:true,wallMs:0});
                 if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(key);
-                await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
+                await page.waitForTimeout(hero==='ansel'&&action==='alt'?550:hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(key);
                 inputs.push({action,down:false,wallMs:Date.now()-castAt});if(self){await page.waitForTimeout(8000);await page.keyboard.up('Alt');inputs.push({action:'selfcast',modifier:'Alt',down:false,wallMs:Date.now()-castAt});}
                 if(hero==='ysolde'&&action==='e'){
@@ -467,7 +467,8 @@ jobs:
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                // Keep the original spawn camera back from the gate when comparing a fast censer flight.
+                row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of ['alt']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
