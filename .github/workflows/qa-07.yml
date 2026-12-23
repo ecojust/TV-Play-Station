@@ -23,13 +23,17 @@ jobs:
           if(!token?.startsWith('sak_'))throw Error('Missing authorized token');
           const url=new URL('https://www.spawn.co/api/sdk/v1/102c057f-a1f4-43fd-afed-1fe62c11eece/agent/docs');
           const results=[];
-          for(const section of ['builtin/postfx','builtin/lighting','builtin/env']){
+          const baseResponse=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+          const baseDocs=await baseResponse.json();const headings=baseDocs.sections??[];
+          const names=headings.map(h=>typeof h==='string'?h:(h.heading??h.title??h.section??h.name??'')).filter(Boolean);
+          results.push({section:'headings',status:baseResponse.status,headings:names});
+          for(const section of names.filter(h=>/object|transform|rotation|schema|spawn|tween/i.test(h)).slice(0,18)){
             url.searchParams.set('section',section);
             const r=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
             if(!r.ok){results.push({section,status:r.status});continue}
             const d=await r.json(),s=typeof d.tomeApi==='string'?d.tomeApi:JSON.stringify(d.tomeApi??'');
             const lines=s.split('\n'),keep=new Set();
-            for(let i=0;i<lines.length;i++)if(/grade|tone.map|saturation|contrast|exposure|temperature|vignette|color.space|linear|bloom|shadow|output|lighting/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
+            for(let i=0;i<lines.length;i++)if(/lookAt|rotation|yaw|pitch|roll|pivot|anchor|quaternion/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
             const excerpt=[...keep].sort((a,b)=>a-b).map(i=>lines[i]).join('\n').slice(0,18000);
             results.push({section,status:r.status,docLength:s.length,keys:Object.keys(d),excerpt})
           }
