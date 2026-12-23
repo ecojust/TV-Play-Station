@@ -205,17 +205,24 @@ jobs:
               return {percent:null,ready:false};
             }
             async function tryEngage(row,hero){
-              row.chargeChecks=[];
+              row.chargeChecks=[];row.aimChecks=[];let cursor={x:800,y:454};
               // Actual source player movement and ordinary attack/skills only.
               await page.mouse.click(800,454).catch(()=>{});
               await page.keyboard.down('d');await page.keyboard.down('Shift');await page.waitForTimeout(3200);await page.keyboard.up('d');await page.keyboard.up('Shift');
               await shot(hero+'-route-flank',{hero});
               await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(14500);await page.keyboard.up('w');await page.keyboard.up('Shift');
               await shot(hero+'-route-forward',{hero});
-              for(let attempt=0;attempt<12;attempt++){
+              for(let attempt=0;attempt<18;attempt++){
                 const charge=await readUltimate();row.chargeChecks.push(charge);
                 if(charge.ready||charge.percent===100)return true;
                 if(charge.percent===null||!await visible('#cf .hand .ult',1200))return false;
+                // Ordinary player aim based on actual visible red health-bar pixels, not game state.
+                const image=PNG.sync.read(await page.screenshot({type:'png',timeout:25000}));let candidate=null;
+                for(let y=180;y<Math.min(690,image.height-190);y+=2){let x0=-1;for(let x=260;x<=Math.min(1340,image.width-250);x++){
+                  const i=(y*image.width+x)*4,r=image.data[i],g=image.data[i+1],b=image.data[i+2],red=r>105&&r>g*1.55&&r>b*1.35&&g<135;
+                  if(red&&x0<0)x0=x;if((!red||x===Math.min(1340,image.width-250))&&x0>=0){const w=x-x0;if(w>=13&&w<=145){const cx=x0+w/2,score=w-0.065*Math.abs(cx-800)-0.03*Math.abs(y-430);if(!candidate||score>candidate.score)candidate={x:cx,y,w,score};}x0=-1;}
+                }}
+                if(candidate&&candidate.score>0){const dx=Math.max(-210,Math.min(210,(candidate.x-800)*.42)),dy=Math.max(-125,Math.min(125,(candidate.y+65-454)*.35));cursor.x=Math.max(60,Math.min(1540,cursor.x+dx));cursor.y=Math.max(70,Math.min(840,cursor.y+dy));await page.mouse.move(cursor.x,cursor.y,{steps:4});row.aimChecks.push({attempt,candidate,dx,dy});}else row.aimChecks.push({attempt,candidate:null});
                 if(attempt%3===1){await page.keyboard.down('a');await page.waitForTimeout(700);await page.keyboard.up('a')}
                 if(attempt%3===2){await page.keyboard.down('d');await page.waitForTimeout(1400);await page.keyboard.up('d')}
                 await page.keyboard.down('w');await page.keyboard.down('Shift');
@@ -223,7 +230,7 @@ jobs:
                 await page.waitForTimeout(7000);
                 await page.mouse.up({button:'left'});await page.keyboard.up('w');await page.keyboard.up('Shift');
                 await page.keyboard.down('q');await page.waitForTimeout(hero==='vaelor'?1350:120);await page.keyboard.up('q');await page.waitForTimeout(500);
-                await page.keyboard.press('e');await page.waitForTimeout(1100);
+                await page.keyboard.press('e');await page.waitForTimeout(500);await page.mouse.click(cursor.x,cursor.y,{button:'right'}).catch(()=>{});await page.waitForTimeout(600);
                 await shot(hero+'-engage-'+attempt,{hero,attempt,charge});
               }
               const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
@@ -252,7 +259,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['axe','sniper','jaina','ysolde'];
+            const heroes = ['malakor','veyran'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -288,7 +295,7 @@ jobs:
                 row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
                 const normalize=t=>t.replace(/\s+/g,'');
                 // Picker and battle HUD have separate Chinese localization strings. A known actual battle HUD signature confirms Vaelor.
-                const knownBattleNames={vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔']};
+                const knownBattleNames={vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏']};
                 row.expectedBattleSkills=knownBattleNames[name]??[];
                 row.hudMatches=[...new Set([...(row.expectedSkills??[]),...row.expectedBattleSkills])].filter(t=>row.actualHud&&normalize(row.actualHud).includes(normalize(t)));
                 row.identityConfirmed=row.hudMatches.length>=2;
@@ -307,7 +314,7 @@ jobs:
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&name==='axe'&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
+                if(!charged&&['malakor','veyran'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
