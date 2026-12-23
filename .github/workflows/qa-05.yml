@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -97,7 +97,7 @@ jobs:
           const browser = await chromium.launch({
             channel: 'chrome',
             chromiumSandbox: true,
-            headless: process.platform !== 'linux',
+            headless: false,
             args: process.platform === 'linux' ? [
               '--enable-gpu', '--enable-unsafe-webgpu',
               '--use-gl=angle', '--use-angle=vulkan',
@@ -108,7 +108,7 @@ jobs:
               process.env.MATRIX_RUNNER === 'windows-2022'
                 ? ['--enable-gpu', '--enable-unsafe-webgpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader', '--mute-audio']
                 : ['--enable-gpu', '--enable-unsafe-webgpu', '--use-gl=angle', '--use-angle=d3d11-warp', '--mute-audio']
-            ) : ['--enable-unsafe-webgpu', '--mute-audio'],
+            ) : ['--enable-gpu','--enable-unsafe-webgpu','--use-angle=metal','--mute-audio'],
           });
           try {
             const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, locale: 'zh-CN' });
@@ -171,6 +171,8 @@ jobs:
                 webgpuFeatures: adapter ? Array.from(adapter.features).sort() : [],
               };
             });
+            await writeFile('spawn-capture/graphics-start.json',JSON.stringify({graphics,browserGpu,runner:process.env.MATRIX_RUNNER},null,2));
+            if(!graphics.webgpu||graphics.webgpuFallback!==false)throw new Error('Reference hardware backend not verified; reject software capture');
             const frames = [], results = [], diagnostics=[];
             const shot = async (name, data={}) => {
               const state = { name, ...data, worldShown: await page.locator('html.spawn-world-shown').count() > 0,
