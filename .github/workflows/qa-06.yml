@@ -207,29 +207,49 @@ jobs:
               }
               // Capture the actual ordinary cursor event's local canvas coordinates.
               // No click here, because a click may start an attack or lock the pointer.
-              await element.evaluate(el => {
-                const handler = event => {
-                  const rect = el.getBoundingClientRect();
-                  el.__qaNativeAimSample = { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width, height: rect.height };
-                };
-                el.__qaNativeAimHandler = handler;
-                el.__qaNativeAimSample = null;
-                el.addEventListener("mousemove", handler);
+              // Canvas may be beneath a HUD, so listen on every accessible document
+              // in capture phase; only the canvas owner document may confirm its center.
+              const frameReads = [];
+              for (const frame of page.frames()) {
+                try {
+                  await frame.evaluate(() => {
+                    const handler = e => {
+                      globalThis.__qaNativePointerSample = {x:e.clientX,y:e.clientY,type:e.type,tag:e.target?.tagName??null};
+                    };
+                    globalThis.__qaNativePointerHandler = handler;
+                    delete globalThis.__qaNativePointerSample;
+                    document.addEventListener("mousemove",handler,true);
+                    document.addEventListener("pointermove",handler,true);
+                  });
+                  frameReads.push(frame);
+                } catch {}
+              }
+              const rect = await element.evaluate(el => {
+                const r=el.getBoundingClientRect();
+                return {x:r.left,y:r.top,width:r.width,height:r.height};
               });
-              // A 1px move ensures a fresh real event even if the cursor was already centered.
-              // This branch was confirmed unlocked; it never moves a locked camera.
-              await page.mouse.move(x + 1, y, {steps:1});
-              await page.mouse.move(x, y, {steps:1});
-              const observed = await element.evaluate(el => {
-                const sample = el.__qaNativeAimSample;
-                if (el.__qaNativeAimHandler) el.removeEventListener("mousemove",el.__qaNativeAimHandler);
-                delete el.__qaNativeAimHandler;
-                delete el.__qaNativeAimSample;
-                return sample;
-              }).catch(() => null);
+              // A few pixels of ordinary travel avoids an already-centered no-op.
+              await page.mouse.move(Math.min(x+6,bounds.x+bounds.width-2),Math.min(y+3,bounds.y+bounds.height-2),{steps:2});
+              await page.mouse.move(x,y,{steps:2});
+              await page.waitForTimeout(160);
+              const observations=[];
+              let observed=null;
+              for (const frame of frameReads) {
+                try {
+                  const sample=await frame.evaluate(() => {
+                    const h=globalThis.__qaNativePointerHandler,s=globalThis.__qaNativePointerSample??null;
+                    if(h){document.removeEventListener("mousemove",h,true);document.removeEventListener("pointermove",h,true);}
+                    delete globalThis.__qaNativePointerHandler;
+                    delete globalThis.__qaNativePointerSample;
+                    return s;
+                  });
+                  observations.push({canvasOwner:frame===best.frame,sample});
+                  if(frame===best.frame&&sample)observed={x:sample.x-rect.x,y:sample.y-rect.y,width:rect.width,height:rect.height,type:sample.type,tag:sample.tag};
+                } catch {}
+              }
               const after = await pointerState();
               const centered = !!observed && Math.abs(observed.x - observed.width/2) <= 2 && Math.abs(observed.y - observed.height/2) <= 2;
-              return { mode: "unlocked-cursor", before, after, bounds, cursor: {x,y}, observed, pose: await pose(), centerConfirmed: centered && !after.some(v => v.tag) };
+              return { mode: "unlocked-cursor", before, after, bounds, cursor: {x,y}, observed, observations, pose: await pose(), centerConfirmed: centered && !after.some(v => v.tag) };
             }
             
             async function acquirePointer(row){
@@ -400,7 +420,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['malakor'];
+            const heroes = ['veyran'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -448,7 +468,7 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of ['e']){
+                for(const action of ['alt']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
