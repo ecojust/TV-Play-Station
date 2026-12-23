@@ -16,12 +16,48 @@ run-name: Visual QA 06
 permissions: {}
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    steps:
+      - id: check
+        name: Check previous run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id=51266549360
+          api="repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+          previous=$(gh api "$api")
+          test "$(jq -r .head_sha <<< "$previous")" = '260a9741e524c721bb872b6aaabd3f2c6cee5d61'
+          test "$(jq -r .path <<< "$previous")" = '.github/workflows/qa-06.yml'
+          status=$(jq -r .status <<< "$previous")
+          if [ "$status" = queued ]; then
+            gh api --method POST "$api/cancel"
+            for i in $(seq 1 60); do
+              status=$(gh api "$api" --jq .status)
+              [ "$status" = completed ] && break
+              sleep 5
+            done
+          fi
+          previous=$(gh api "$api")
+          if [ "$(jq -r .status <<< "$previous")" = completed ] && [ "$(jq -r .conclusion <<< "$previous")" != success ]; then
+            echo 'proceed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+          fi
   capture:
+    needs: preflight
+    if: needs.preflight.outputs.proceed == 'true'
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-15]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
