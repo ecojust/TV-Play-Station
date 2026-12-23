@@ -174,11 +174,41 @@ jobs:
             // a cast instead of a sequence of blocking, multi-second PNGs.
             const cdp=await page.context().newCDPSession(page);
             const clips=[];
+            // Read only the public, rendered ultimate HUD; never alter charge or cooldown.
+            async function readUltimate(){
+              for(const f of page.frames())try{
+                const el=f.locator('#cf .hand .ult').first();
+                if(!await el.isVisible())continue;
+                const style=await el.getAttribute('style')||'';
+                const p=style.match(/--p:\s*(\d+)/);
+                const label=await el.innerText({timeout:1200});
+                return {percent:p?Number(p[1]):null,ready:/READY/.test(label),label:label.slice(0,60)};
+              }catch{}
+              return {percent:null,ready:false};
+            }
+            async function tryEngage(row,hero){
+              row.chargeChecks=[];
+              // Actual source player movement and ordinary attack/skills only.
+              await page.mouse.click(800,454).catch(()=>{});
+              await page.keyboard.down('a');await page.waitForTimeout(650);await page.keyboard.up('a');
+              for(let attempt=0;attempt<5;attempt++){
+                const charge=await readUltimate();row.chargeChecks.push(charge);
+                if(charge.ready||charge.percent===100)return true;
+                await page.keyboard.down('w');
+                await page.mouse.down({button:'left'});
+                await page.waitForTimeout(5000);
+                await page.mouse.up({button:'left'});await page.keyboard.up('w');
+                await page.keyboard.press('q');await page.waitForTimeout(500);
+                await page.keyboard.press('e');await page.waitForTimeout(1100);
+                await shot(hero+'-engage-'+attempt,{hero,attempt,charge});
+              }
+              const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
+            }
             async function captureClip(hero,action){
               const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[];
               const onFrame=event=>{
                 void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
-                const at=Date.now();if(at-last<90||seq>=75)return;last=at;
+                const at=Date.now();if(at-last<90||seq>=95)return;last=at;
                 const file=hero+'-'+action+'-seq-'+String(seq++).padStart(3,'0')+'.jpg';
                 samples.push({file,tMs:at,frameTimestamp:event.metadata?.timestamp??null});
                 pending.push(writeFile('spawn-capture/'+file,Buffer.from(event.data,'base64')));
@@ -190,15 +220,15 @@ jobs:
                 if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
                 await page.waitForTimeout(hero==='rook'&&action==='r'?780:120);
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
-                await page.waitForTimeout(action==='e'?4200:3000);
+                await page.waitForTimeout(action==='e'?7000:6200);
               }finally{
                 await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
                 clips.push({hero,action,castAt,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt}))});
                 await writeFile('spawn-capture/clip-manifest.json',JSON.stringify({clips},null,2));
               }
             }
-            await page.waitForTimeout(90000);await shot('00-ready');await describe('ready');
-            const heroes = ['aldric','rook'];
+            const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
+            const heroes = ['varkas','solvar','tenzo','seris'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -215,11 +245,17 @@ jobs:
                 await shot(name+'-ready',{hero:name});
                 await page.mouse.click(800,454);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5500);await page.keyboard.up('w');await shot(name+'-position',{hero:name});
-                for(const action of ['attack','q','alt','e','r']){
+                for(const action of ['attack','q','alt','e']){
                   await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
+                row.ultimateBefore=await readUltimate();
+                let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
+                if(!charged&&name==='varkas')charged=await tryEngage(row,name);
+                if(charged){await captureClip(name,'r');row.attempted.push('r');}
+                else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
+                await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 row.left=await leave();
               }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
               results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure)break;
