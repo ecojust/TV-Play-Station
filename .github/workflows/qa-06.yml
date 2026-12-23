@@ -378,6 +378,28 @@ jobs:
               }
               const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
             }
+            async function approachVesperaCombat(row){
+              // Ordinary movement through the allied lane; retain actual pose and visible screenshots.
+              row.approach=[];
+              for(const [key,ms] of [['w',8700],['d',2100],['w',2300]]){
+                const before=await pose();await page.keyboard.down(key);await page.waitForTimeout(ms);await page.keyboard.up(key);await page.waitForTimeout(300);
+                row.approach.push({key,ms,before,after:await pose()});
+              }
+              await shot('vespera-combat-approach',{hero:'vespera'});
+            }
+            async function aimVisibleOpponent(row){
+              const im=PNG.sync.read(await page.screenshot({type:'png',timeout:25000}));let best=null;
+              // Locate a red health bar in the central playfield from the actual screenshot.
+              // This is only a proposed cursor location: damage/HAUL HUD must confirm the hit.
+              for(let y=110;y<Math.min(535,im.height-170);y+=2){let x0=-1;for(let x=205;x<=Math.min(1073,im.width-205);x++){const i=(y*im.width+x)*4,r=im.data[i],g=im.data[i+1],b=im.data[i+2],red=r>105&&r>g*1.55&&r>b*1.35&&g<135;
+                if(red&&x0<0)x0=x;if((!red||x===Math.min(1073,im.width-205))&&x0>=0){const w=x-x0;if(w>=14&&w<=90){const cx=x0+w/2,score=w-.08*Math.abs(cx-640)-.045*Math.abs(y-325);if(!best||score>best.score)best={x:cx,y,w,score};}x0=-1;}
+              }}
+              if(best&&best.score>0){
+                const xy={x:Math.round(best.x),y:Math.min(640,Math.round(best.y+Math.max(22,Math.min(60,best.w*.8))))};
+                await page.mouse.move(xy.x,xy.y,{steps:4});await page.waitForTimeout(150);row.visibleAim={candidate:best,cursor:xy,pose:await pose(),locked:(await pointerState()).some(x=>x.tag)};
+              }else row.visibleAim={candidate:null};
+              await shot('vespera-combat-aim',{hero:'vespera'});
+            }
             async function captureClip(hero,action){
               const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[],poses=[];const self=action==='q-self',key=self?'q':action;
               const onFrame=event=>{
@@ -403,6 +425,11 @@ jobs:
                   const at=Date.now()-castAt,movedPromise=pose().then(p=>poses.push({phase:'requested-before-recast',at,readFinished:Date.now()-castAt,pose:p}));
                   await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(130);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});
                   await page.waitForTimeout(350);const at2=Date.now()-castAt;const afterPromise=pose().then(p=>poses.push({phase:'requested-after-recast',at:at2,readFinished:Date.now()-castAt,pose:p}));await Promise.all([movedPromise,afterPromise]);
+                }
+                if(hero==='vespera'&&action==='e'){
+                  const haul=await visible('#cf .hand :text-is("HAUL")',4500);
+                  if(haul){inputs.push({action:'haul-hud-confirmed',label:'HAUL',wallMs:Date.now()-castAt});await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(100);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});}
+                  else inputs.push({action:'haul-unverified',wallMs:Date.now()-castAt});
                 }
                 if(hero==='malakor'&&action==='e'){
                   // The original field's second cast is legal only when the actual HUD offers COLLAPSE.
@@ -449,7 +476,7 @@ jobs:
                     hud=await visible('#cf .hand .ult',25000);
                   }
                   if(!hud){await shot(name+'-no-battle-hud',{hero:name});throw new Error('actual-battle-hud-not-visible');}
-                  row.entered=true;await page.waitForTimeout(42000);
+                  row.entered=true;await page.waitForTimeout(10000);
                 }
                 if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});row.renderGate=await waitRendered(name);if(!row.renderGate.ready)throw new Error('scene-not-fully-rendered');
                 const damage=await visible('#hero-damage',5000);
@@ -468,10 +495,10 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 // Keep the original spawn camera back from the gate when comparing a fast censer flight.
-                row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();if(name==='vespera')await approachVesperaCombat(row);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of ['e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
-                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
+                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};if(name==='vespera'&&action==='e'){await aimVisibleOpponent(row);row.castAim[action]=row.visibleAim;}else row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
