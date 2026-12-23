@@ -308,7 +308,7 @@ jobs:
                 if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(key);
                 await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(key);
-                inputs.push({action,down:false,wallMs:Date.now()-castAt});if(self){await page.waitForTimeout(2600);await page.keyboard.up('Alt');inputs.push({action:'selfcast',modifier:'Alt',down:false,wallMs:Date.now()-castAt});}
+                inputs.push({action,down:false,wallMs:Date.now()-castAt});if(self){await page.waitForTimeout(8000);await page.keyboard.up('Alt');inputs.push({action:'selfcast',modifier:'Alt',down:false,wallMs:Date.now()-castAt});}
                 if(hero==='ysolde'&&action==='e'){
                   await page.waitForTimeout(350);
                   await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});
@@ -318,7 +318,7 @@ jobs:
                   await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(130);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});
                   await page.waitForTimeout(350);const at2=Date.now()-castAt;const afterPromise=pose().then(p=>poses.push({phase:'requested-after-recast',at:at2,readFinished:Date.now()-castAt,pose:p}));await Promise.all([movedPromise,afterPromise]);
                 }
-                await page.waitForTimeout(action==='e'?9000:action==='q'?8000:action==='q-self'?7500:6200);
+                await page.waitForTimeout(action==='e'?9000:action==='q'?8000:action==='q-self'?7500:9000);
               }finally{
                 await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
                 clips.push({hero,action,castAt,inputs,poses,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
@@ -326,7 +326,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['ysolde','rook'];
+            const heroes = ['malakor','veyran'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -374,7 +374,7 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of name==='ysolde'?['q-self']:name==='rook'?['attack','q','alt','e']:['q','alt','e']){
+                for(const action of name==='ysolde'?['q-self']:['malakor','veyran','rook'].includes(name)?['attack','q','alt','e']:['q','alt','e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.poseBefore[action]=await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
