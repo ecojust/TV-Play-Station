@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-15]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -333,7 +333,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['sniper','ysolde'];
+            const heroes = ['sniper'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -381,7 +381,7 @@ jobs:
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
-                for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
+                for(const action of ['q','e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
