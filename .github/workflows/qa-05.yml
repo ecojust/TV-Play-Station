@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -111,7 +111,7 @@ jobs:
             ) : ['--enable-unsafe-webgpu', '--mute-audio'],
           });
           try {
-            const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1, locale: 'zh-CN' });
+            const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, locale: 'zh-CN' });
             const errors = [],audioRequests=[],audioPending=[];
             const permittedAudio=['sfx-void-body-dissolving-into-violet-motes-shimmer.mp3','sfx-violet-motes-rushing-in-reforming-body-whoomp.mp3'];
             page.on('response', response=>{
@@ -200,7 +200,7 @@ jobs:
                 let best=null;
                 for(const f of page.frames())try{const cs=f.locator('canvas:visible');for(let i=0;i<await cs.count();i++){const c=cs.nth(i),b=await c.boundingBox();if(b&&b.width*b.height>(best?.area??0))best={c,area:b.width*b.height,b}}}catch{}
                 if(best)await best.c.click({position:{x:Math.floor(best.b.width/2),y:Math.floor(best.b.height*.58)},timeout:4000}).catch(()=>{});
-                else await page.mouse.click(480,285).catch(()=>{});
+                else await page.mouse.click(640,380).catch(()=>{});
                 await page.waitForTimeout(800);
               }
               row.pointerChecks.push({attempt:3,locks:await pointerState()});return row.pointerChecks.at(-1).locks.some(x=>x.tag);
@@ -277,9 +277,9 @@ jobs:
               return {percent:null,ready:false};
             }
             async function tryEngage(row,hero){
-              row.chargeChecks=[];row.aimChecks=[];let cursor={x:480,y:270};
+              row.chargeChecks=[];row.aimChecks=[];let cursor={x:640,y:360};
               // Actual source player movement and ordinary attack/skills only.
-              await page.mouse.click(480,270).catch(()=>{});
+              await page.mouse.click(640,360).catch(()=>{});
               await page.keyboard.down('d');await page.keyboard.down('Shift');await page.waitForTimeout(3200);await page.keyboard.up('d');await page.keyboard.up('Shift');
               await shot(hero+'-route-flank',{hero});
               await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(14500);await page.keyboard.up('w');await page.keyboard.up('Shift');
@@ -290,11 +290,11 @@ jobs:
                 if(charge.percent===null||!await visible('#cf .hand .ult',1200))return false;
                 // Ordinary player aim based on actual visible red health-bar pixels, not game state.
                 const image=PNG.sync.read(await page.screenshot({type:'png',timeout:25000}));let candidate=null;
-                for(let y=105;y<Math.min(410,image.height-115);y+=2){let x0=-1;for(let x=155;x<=Math.min(805,image.width-150);x++){
+                for(let y=140;y<Math.min(547,image.height-153);y+=2){let x0=-1;for(let x=207;x<=Math.min(1073,image.width-200);x++){
                   const i=(y*image.width+x)*4,r=image.data[i],g=image.data[i+1],b=image.data[i+2],red=r>105&&r>g*1.55&&r>b*1.35&&g<135;
-                  if(red&&x0<0)x0=x;if((!red||x===Math.min(805,image.width-150))&&x0>=0){const w=x-x0;if(w>=8&&w<=90){const cx=x0+w/2,score=w-0.065*Math.abs(cx-480)-0.03*Math.abs(y-255);if(!candidate||score>candidate.score)candidate={x:cx,y,w,score};}x0=-1;}
+                  if(red&&x0<0)x0=x;if((!red||x===Math.min(1073,image.width-200))&&x0>=0){const w=x-x0;if(w>=8&&w<=90){const cx=x0+w/2,score=w-0.065*Math.abs(cx-640)-0.03*Math.abs(y-340);if(!candidate||score>candidate.score)candidate={x:cx,y,w,score};}x0=-1;}
                 }}
-                if(candidate&&candidate.score>0){const dx=Math.max(-210,Math.min(210,(candidate.x-480)*.42)),dy=Math.max(-125,Math.min(125,(candidate.y+39-270)*.35));cursor.x=Math.max(60,Math.min(915,cursor.x+dx));cursor.y=Math.max(70,Math.min(500,cursor.y+dy));await page.mouse.move(cursor.x,cursor.y,{steps:4});row.aimChecks.push({attempt,candidate,dx,dy});}else row.aimChecks.push({attempt,candidate:null});
+                if(candidate&&candidate.score>0){const dx=Math.max(-210,Math.min(210,(candidate.x-640)*.42)),dy=Math.max(-125,Math.min(125,(candidate.y+52-360)*.35));cursor.x=Math.max(60,Math.min(1220,cursor.x+dx));cursor.y=Math.max(70,Math.min(667,cursor.y+dy));await page.mouse.move(cursor.x,cursor.y,{steps:4});row.aimChecks.push({attempt,candidate,dx,dy});}else row.aimChecks.push({attempt,candidate:null});
                 if(attempt%3===1){await page.keyboard.down('a');await page.waitForTimeout(700);await page.keyboard.up('a')}
                 if(attempt%3===2){await page.keyboard.down('d');await page.waitForTimeout(1400);await page.keyboard.up('d')}
                 await page.keyboard.down('w');await page.keyboard.down('Shift');
@@ -318,7 +318,7 @@ jobs:
               };
               cdp.on('Page.screencastFrame',onFrame);
               try{
-                await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:960,maxHeight:540,everyNthFrame:1});
+                await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:1280,maxHeight:720,everyNthFrame:1});
                 await page.waitForTimeout(300);castAt=Date.now();inputs.push({action,down:true,wallMs:0});
                 if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
                 await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
@@ -362,7 +362,7 @@ jobs:
                     hud=await visible('#cf .hand .ult',25000);
                   }
                   if(!hud){await shot(name+'-no-battle-hud',{hero:name});throw new Error('actual-battle-hud-not-visible');}
-                  row.entered=true;await page.waitForTimeout(22000);
+                  row.entered=true;await page.waitForTimeout(42000);
                 }
                 if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});row.renderGate=await waitRendered(name);if(!row.renderGate.ready)throw new Error('scene-not-fully-rendered');
                 const damage=await visible('#hero-damage',5000);
@@ -379,10 +379,10 @@ jobs:
                 // Release pointer lock before positioning the mouse, so the selection-button click
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
-                await page.mouse.move(480,270);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
+                await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
-                  if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(480,270);await page.mouse.move(480,425,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
+                  if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
