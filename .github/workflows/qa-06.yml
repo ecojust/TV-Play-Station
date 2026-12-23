@@ -180,7 +180,7 @@ jobs:
              * Ordinary mouse move to the visible playable canvas center; records observed
              * browser event without touching game state. This is QA-only, not game code.
              */
-            async function normalizeNativeAim(page, pointerState, pose) {
+            async function normalizeNativeAim(page, pointerState, pose, fraction={x:.5,y:.5}) {
               const before = await pointerState();
               if (before.some(x => x.tag)) {
                 return { mode: "locked-crosshair", before, after: before, pose: await pose(), centerConfirmed: true };
@@ -200,7 +200,7 @@ jobs:
               }
               if (!best) return { mode: "unverified", reason: "no visible game canvas", before, centerConfirmed: false };
               const { element, bounds } = best;
-              const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+              const x = bounds.x + bounds.width * fraction.x, y = bounds.y + bounds.height * fraction.y;
               const viewport = page.viewportSize();
               if (viewport && (x < 0 || x >= viewport.width || y < 0 || y >= viewport.height)) {
                 return { mode: "unverified", reason: "canvas center outside viewport", before, bounds, cursor: {x,y}, centerConfirmed: false };
@@ -248,8 +248,8 @@ jobs:
                 } catch {}
               }
               const after = await pointerState();
-              const centered = !!observed && Math.abs(observed.x - observed.width/2) <= 2 && Math.abs(observed.y - observed.height/2) <= 2;
-              return { mode: "unlocked-cursor", before, after, bounds, cursor: {x,y}, observed, observations, pose: await pose(), centerConfirmed: centered && !after.some(v => v.tag) };
+              const centered = !!observed && Math.abs(observed.x - observed.width*fraction.x) <= 2 && Math.abs(observed.y - observed.height*fraction.y) <= 2;
+              return { mode: "unlocked-cursor", before, after, bounds, cursor: {x,y}, observed, observations, pose: await pose(), targetFraction:fraction, targetConfirmed:centered && !after.some(v=>v.tag), centerConfirmed:fraction.x===.5&&fraction.y===.5&&centered && !after.some(v => v.tag) };
             }
             
             async function acquirePointer(row){
@@ -498,7 +498,7 @@ jobs:
                 row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();if(name==='vespera')await approachVesperaCombat(row);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of ['alt']){
                   if(name==='jaina'&&action==='alt'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
-                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};if(name==='vespera'&&action==='e'){await aimVisibleOpponent(row);row.castAim[action]=row.visibleAim;}else row.castAim[action]=await normalizeNativeAim(page,pointerState,pose);row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
+                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.castAim??={};if(name==='vespera'&&action==='e'){await aimVisibleOpponent(row);row.castAim[action]=row.visibleAim;}else row.castAim[action]=await normalizeNativeAim(page,pointerState,pose,name==='jaina'&&action==='alt'?{x:.60,y:.72}:undefined);if(name==='jaina'&&action==='alt')await shot(name+'-actual-aim',{hero:name,ordinaryMouse:true,aim:row.castAim[action]});row.poseBefore[action]=row.castAim[action].pose??await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
