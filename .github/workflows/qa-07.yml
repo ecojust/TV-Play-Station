@@ -22,14 +22,14 @@ jobs:
           delete process.env.SPAWN_TOKEN;
           if(!token?.startsWith('sak_'))throw Error('Missing authorized token');
           const url=new URL('https://www.spawn.co/api/sdk/v1/102c057f-a1f4-43fd-afed-1fe62c11eece/agent/docs');
-          url.searchParams.set('section','builtin/fx');
+          url.searchParams.set('section','ObjectSpec (full)');
           const r=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
           if(!r.ok)throw Error('Reference response '+r.status);
           const d=await r.json(),s=typeof d.tomeApi==='string'?d.tomeApi:JSON.stringify(d.tomeApi??'');
           const lines=s.split('\n'), keep=new Set();
-          for(let i=0;i<lines.length;i++)if(/\bradial\b|\battract\b|\bdrag\b|\barc\b|\blift\b|\bvortex\b|spawn shape|particle position|field op/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
+          for(let i=0;i<lines.length;i++)if(/physics|collider|collision|primitive|default|sensor|rigid|static/i.test(lines[i]))for(let j=Math.max(0,i-2);j<=Math.min(lines.length-1,i+2);j++)keep.add(j);
           const excerpt=[...keep].sort((a,b)=>a-b).map(i=>lines[i]).join('\n').slice(0,24000);
-          await writeFile('qa-reference/reference.json',JSON.stringify({status:r.status,section:'builtin/fx',excerpt,hasRadial:/\bradial\b/i.test(excerpt)},null,2));
+          await writeFile('qa-reference/reference.json',JSON.stringify({status:r.status,section:'ObjectSpec (full)',excerpt},null,2));
           JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
