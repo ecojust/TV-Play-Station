@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-26]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -37,6 +37,7 @@ jobs:
       - name: Install Playwright
         run: npm install --no-save --ignore-scripts playwright@1.58.2
       - name: Sign in with Spawn and capture the published game
+        timeout-minutes: 14
         env:
           SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
           MATRIX_RUNNER: ${{ matrix.runner }}
@@ -162,11 +163,39 @@ jobs:
               return null;
             }
             async function leave(){
-              let exit=await visible('button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("EXIT")',1200);
-              if(exit){await exit.click({timeout:8000});await page.waitForTimeout(2200);return !!await visible('button.fhero',20000)}
-              await page.mouse.click(800,454).catch(()=>{});
-              for(let n=0;n<3;n++){await page.keyboard.press('Escape').catch(()=>{});await page.waitForTimeout(1200);exit=await visible('button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("EXIT"),button[onclick*="menu"]',1200);if(exit){await exit.click({timeout:8000});await page.waitForTimeout(2200);if(await visible('button.fhero',20000))return true;}}
+              // The published keybinds.js maps options to O, not Escape.
+              await page.keyboard.press('o');await page.waitForTimeout(1200);
+              let exit=await visible('button:has-text("Leave match"),button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("离开对局")',5000);
+              if(!exit){await page.keyboard.press('o');await page.waitForTimeout(1200);exit=await visible('button:has-text("Leave match"),button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("离开对局")',5000)}
+              if(exit){await exit.click({timeout:8000});await page.waitForTimeout(800);const yes=await visible('button.btn.red:has-text("Leave"):not(:has-text("Leave match")),button:has-text("确认退出"),button:has-text("确认离开")',3500);if(yes)await yes.click({timeout:8000});await page.waitForTimeout(2200);if(await visible('button.fhero',30000))return true;}
               await describe('exit-not-found');await shot('exit-not-found');return false;
+            }
+            // CDP screencast records the actual composited viewport throughout
+            // a cast instead of a sequence of blocking, multi-second PNGs.
+            const cdp=await page.context().newCDPSession(page);
+            const clips=[];
+            async function captureClip(hero,action){
+              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[];
+              const onFrame=event=>{
+                void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
+                const at=Date.now();if(at-last<90||seq>=75)return;last=at;
+                const file=hero+'-'+action+'-seq-'+String(seq++).padStart(3,'0')+'.jpg';
+                samples.push({file,tMs:at,frameTimestamp:event.metadata?.timestamp??null});
+                pending.push(writeFile('spawn-capture/'+file,Buffer.from(event.data,'base64')));
+              };
+              cdp.on('Page.screencastFrame',onFrame);
+              try{
+                await cdp.send('Page.startScreencast',{format:'jpeg',quality:85,maxWidth:1600,maxHeight:909,everyNthFrame:1});
+                await page.waitForTimeout(300);castAt=Date.now();
+                if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
+                await page.waitForTimeout(hero==='rook'&&action==='r'?780:120);
+                if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
+                await page.waitForTimeout(action==='e'?4200:3000);
+              }finally{
+                await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
+                clips.push({hero,action,castAt,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt}))});
+                await writeFile('spawn-capture/clip-manifest.json',JSON.stringify({clips},null,2));
+              }
             }
             await page.waitForTimeout(90000);await shot('00-ready');await describe('ready');
             const heroes = ['aldric','rook'];
@@ -187,13 +216,9 @@ jobs:
                 await page.mouse.click(800,454);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(5500);await page.keyboard.up('w');await shot(name+'-position',{hero:name});
                 for(const action of ['attack','q','alt','e','r']){
-                  const start=Date.now();
-                  if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
-                  await page.waitForTimeout(120);await shot(name+'-'+action+'-cast',{hero:name,action,tMs:Date.now()-start});
-                  if(name==='rook'&&action==='r')await page.waitForTimeout(650);
-                  if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
-                  for(const [label,delay] of [['onset',250],['impact',450],['sustain',900],['decay',1500]]){await page.waitForTimeout(delay);await shot(name+'-'+action+'-'+label,{hero:name,action,tMs:Date.now()-start});}
-                  row.attempted.push(action);await page.waitForTimeout(700);
+                  await captureClip(name,action);
+                  row.attempted.push(action);await page.waitForTimeout(800);
+                  await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
                 row.left=await leave();
               }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
