@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [macos-26]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -74,7 +74,7 @@ jobs:
             sourceVersion={...sourceVersion,liveSha:sha,verified:sha==='8581234cec776b606a7352d474d84d36a08ea44d',gitRead:true};
           }catch{sourceVersion={...sourceVersion,gitRead:false}}
           await writeFile('spawn-capture/source-version.json',JSON.stringify(sourceVersion,null,2));
-          const clientEnv={...process.env,SPAWN_TOKEN:token};
+          const clientEnv={...process.env,SPAWN_TOKEN:token,SPAWN_CLIENT_TIER_OVERRIDE:'medium'};
           const clientCall=(args,timeout=25000)=>execFileSync('spawn',['client',...args],{encoding:'utf8',timeout,env:clientEnv,stdio:['ignore','pipe','ignore'],maxBuffer:1024*1024});
           // Use the official rendered body, not state injection. Capture only own numeric pose.
           let joinText;
@@ -514,7 +514,7 @@ jobs:
               results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics,clips},null,2));if(row.failure&&await visible('#cf .hand .ult',1000))await leave().catch(()=>false);
             }
             await Promise.allSettled(audioPending);
-            const report = { audioRequests, runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
+            const report = { requestedTier:'medium', audioRequests, runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             console.log(JSON.stringify(report));
           } finally {
