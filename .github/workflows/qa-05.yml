@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -60,6 +60,17 @@ jobs:
           delete process.env.SPAWN_TOKEN;
           if (!token?.startsWith('sak_')) throw new Error('Missing or invalid SPAWN_TOKEN secret format.');
 
+          // Read only official account metadata for the source edition; do not log account or clone credentials.
+          let sourceVersion = { verified:false };
+          try{
+            const meRes = await fetch(new URL('/api/agent/v1/me',url),{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const m = meRes.ok ? await meRes.json() : null;
+            const hit = (Array.isArray(m?.worlds)?m.worlds:[]).find(w=>[w.address,w.slug,w.name,w.gitUrl,w.git].some(x=>typeof x==='string'&&x.includes('mod-3')));
+            const fields={};
+            if(hit)for(const k of ['id','worldId','appId','version','liveSha','liveCommit','publishedCommit','publishedVersion','commitSha','sourceCommit','publishedSha']){const v=hit[k];if((typeof v==='number'||typeof v==='string'&&/^[a-zA-Z0-9._-]{1,100}$/.test(v)))fields[k]=v;}
+            sourceVersion={verified:Object.values(fields).includes('8581234cec776b606a7352d474d84d36a08ea44d'),http:meRes.status,matchedWorld:!!hit,fields};
+          }catch{sourceVersion={verified:false,error:'official-version-metadata-unavailable'}}
+          await writeFile('spawn-capture/source-version.json',JSON.stringify(sourceVersion,null,2));
           const mint = await fetch(new URL('/api/agent/v1/login-link', url), {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -163,6 +174,27 @@ jobs:
               do{for(const f of page.frames()){try{const l=f.locator(selector).first();if(await l.isVisible())return l;}catch{}}
               await page.waitForTimeout(300)}while(Date.now()<end);
               return null;
+            }
+            async function pointerState(){
+              const locks=[];
+              for(const f of page.frames())try{const x=await f.evaluate(()=>({tag:document.pointerLockElement?.tagName??null,focus:document.hasFocus(),visible:document.visibilityState}));locks.push(x)}catch{}
+              return locks;
+            }
+            async function acquirePointer(row){
+              await page.bringToFront().catch(()=>{});
+              row.pointerChecks=[];
+              for(let attempt=0;attempt<3;attempt++){
+                const before=await pointerState();
+                row.pointerChecks.push({attempt,locks:before});
+                if(before.some(x=>x.tag))return true;
+                // Ordinary click on the largest visible playable canvas, not a synthetic engine state.
+                let best=null;
+                for(const f of page.frames())try{const cs=f.locator('canvas:visible');for(let i=0;i<await cs.count();i++){const c=cs.nth(i),b=await c.boundingBox();if(b&&b.width*b.height>(best?.area??0))best={c,area:b.width*b.height,b}}}catch{}
+                if(best)await best.c.click({position:{x:Math.floor(best.b.width/2),y:Math.floor(best.b.height*.58)},timeout:4000}).catch(()=>{});
+                else await page.mouse.click(800,480).catch(()=>{});
+                await page.waitForTimeout(800);
+              }
+              row.pointerChecks.push({attempt:3,locks:await pointerState()});return row.pointerChecks.at(-1).locks.some(x=>x.tag);
             }
             async function describe(phase){
               const frameButtons=[];for(const f of page.frames()){try{frameButtons.push({buttons:(await f.locator('button:visible').allTextContents()).map(x=>x.trim()).filter(Boolean).slice(0,40),heroCount:await f.locator('button.fhero').count()})}catch{}}
@@ -292,7 +324,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['seris','veyran','malakor'];
+            const heroes = ['malakor','veyran','seris'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -338,7 +370,7 @@ jobs:
                 // Release pointer lock before positioning the mouse, so the selection-button click
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
-                await page.mouse.move(800,454);await page.mouse.click(800,454);await page.waitForTimeout(500);
+                await page.mouse.move(800,454);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
                 await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of name==='seris'?['e']:['attack','q','alt','e']){
                   if(name==='sniper'&&action==='q'){await page.mouse.move(800,640,{steps:8});await page.waitForTimeout(700);await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true});}
