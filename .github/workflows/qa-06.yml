@@ -1,0 +1,389 @@
+name: Visual QA 06
+run-name: Visual QA 06
+
+'on':
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Screenshot runner
+        type: choice
+        options: [cross-platform, xcode-27, macos-15-intel, macos-15, macos-26, macos-26-intel, compare, ubuntu-24.04, ubuntu-26.04, windows-2025, windows-2022]
+        default: macos-15
+  push:
+    branches: [master]
+    paths: ['.github/workflows/qa-06.yml']
+
+permissions: {}
+
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        runner: [macos-15]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    steps:
+      - name: Prepare client
+        run: |
+          curl -fsSL https://bun.sh/install | bash
+          export PATH="$HOME/.bun/bin:$PATH"
+          bun add -g https://www.spawn.co/agent/spawnco-client.tgz
+          npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          spawn client install-browser
+      - name: Capture reference session
+        timeout-minutes: 21
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+          MATRIX_RUNNER: ${{ matrix.runner }}
+        run: |
+          mkdir -p spawn-capture
+          export PATH="$HOME/.bun/bin:$PATH"
+          trap 'spawn client leave >/dev/null 2>&1 || true' EXIT
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { appendFile, writeFile } from 'node:fs/promises';
+          import { PNG } from 'pngjs';
+          import { execFileSync } from 'node:child_process';
+
+          const url = new URL('https://www.spawn.co/@izkimar/league-of-spawn/@juzisang/mod-3');
+          const token = process.env.SPAWN_TOKEN?.trim();
+          delete process.env.SPAWN_TOKEN;
+          if (!token?.startsWith('sak_')) throw new Error('Missing or invalid SPAWN_TOKEN secret format.');
+
+          // Read only official account metadata for the source edition; do not log account or clone credentials.
+          let sourceVersion = { verified:false };
+          try{
+            const meRes = await fetch(new URL('/api/agent/v1/me',url),{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+            const m = meRes.ok ? await meRes.json() : null;
+            const hit = (Array.isArray(m?.worlds)?m.worlds:[]).find(w=>[w.address,w.slug,w.name,w.gitUrl,w.git].some(x=>typeof x==='string'&&x.includes('mod-3')));
+            const fields={};
+            if(hit)for(const k of ['id','worldId','appId','version','liveSha','liveCommit','publishedCommit','publishedVersion','commitSha','sourceCommit','publishedSha']){const v=hit[k];if((typeof v==='number'||typeof v==='string'&&/^[a-zA-Z0-9._-]{1,100}$/.test(v)))fields[k]=v;}
+            sourceVersion={verified:Object.values(fields).includes('8581234cec776b606a7352d474d84d36a08ea44d'),http:meRes.status,matchedWorld:!!hit,fields};
+          }catch{sourceVersion={verified:false,error:'official-version-metadata-unavailable'}}
+          // Official Spawn documentation states the linked agent token is the git password.
+          // Use a process-local header only for the approved repository; never log it.
+          try{
+            const hdr='Authorization: Basic '+Buffer.from('toy_blast_dot:'+token).toString('base64');
+            const out=execFileSync('git',['-c','http.followRedirects=false','ls-remote','https://git.spawn.co/@juzisang/mod-3.git','refs/spawn/live'],{timeout:15000,encoding:'utf8',env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'http.extraHeader',GIT_CONFIG_VALUE_0:hdr},stdio:['ignore','pipe','ignore']});
+            const sha=out.match(/^([a-f0-9]{40})\s+refs\/spawn\/live\s*$/m)?.[1]??null;
+            sourceVersion={...sourceVersion,liveSha:sha,verified:sha==='8581234cec776b606a7352d474d84d36a08ea44d',gitRead:true};
+          }catch{sourceVersion={...sourceVersion,gitRead:false}}
+          await writeFile('spawn-capture/source-version.json',JSON.stringify(sourceVersion,null,2));
+          const clientEnv={...process.env,SPAWN_TOKEN:token};
+          const clientCall=(args,timeout=25000)=>execFileSync('spawn',['client',...args],{encoding:'utf8',timeout,env:clientEnv,stdio:['ignore','pipe','ignore'],maxBuffer:1024*1024});
+          // Use the official rendered body, not state injection. Capture only own numeric pose.
+          let joinText;
+          try{joinText=clientCall(['join',url.href,'--render','cpu','--width','1280','--height','720','--ttl','1200'],240000)}catch{throw new Error('Official rendered client join failed');}
+          const portOf=t=>t?.match(/http:\/\/(?:127\.0\.0\.1|localhost):(\d{2,5})(?:\b|\/)/)?.[1]??null;
+          let port=portOf(joinText);
+          if(!port)try{port=portOf(clientCall(['status']))}catch{}
+          if(!port||Number(port)>65535)throw new Error('Official client did not return a local CDP port');
+          const browser=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:25000});
+          const pose=()=>{
+            try{
+              const out=clientCall(['where'],25000);
+              // Never persist raw client output (it may contain chat or player names).
+              const rows=out.split(/\r?\n/).filter(x=>/^\s*(body|pose|you|position|rotation|heading|look)\b/i.test(x)).map(x=>({kind:x.trim().match(/^[a-z]+/i)?.[0].toLowerCase(),numbers:(x.match(/-?\d+(?:\.\d+)?/g)??[]).map(Number)})).filter(x=>x.numbers.length>=1);
+              return {available:rows.length>0,rows};
+            }catch{return {available:false}}
+          };
+          try {
+            const page=browser.contexts()[0]?.pages()[0];
+            if(!page)throw new Error('Official client has no rendered page');
+            const errors = [],audioRequests=[],audioPending=[];
+            const permittedAudio=['sfx-void-body-dissolving-into-violet-motes-shimmer.mp3','sfx-violet-motes-rushing-in-reforming-body-whoomp.mp3'];
+            page.on('response', response=>{
+              const path=new URL(response.url()).pathname,name=permittedAudio.find(n=>path.endsWith('/'+n));
+              if(!name)return;
+              const row={name,status:response.status(),type:response.headers()['content-type']??null};audioRequests.push(row);
+              if(response.status()===200&&/^audio\//.test(row.type??'')){
+                audioPending.push(response.body().then(async b=>{if(b.length>0&&b.length<3000000){row.bytes=b.length;await writeFile('spawn-capture/source-'+name,b)}}).catch(()=>{row.bodyUnavailable=true}));
+              }
+            });
+            const gpuMessages = {};
+            const categories = [
+              /shader-f16/i, /requestAdapter/i, /requestDevice/i, /device lost/i,
+              /context lost/i, /out of memory/i, /validation error/i,
+              /unsupported feature/i, /could not initialize/i, /WebGPU/i,
+              /Vulkan/i, /WebGL/i, /canvas/i, /Failed to fetch/i,
+            ];
+            page.on('console', message => {
+              if (!['warning', 'error'].includes(message.type())) return;
+              for (const pattern of categories) if (pattern.test(message.text())) {
+                gpuMessages[pattern.source] = (gpuMessages[pattern.source] || 0) + 1;
+              }
+            });
+            const browserGpu = await browser.newBrowserCDPSession()
+              .then(session => session.send('SystemInfo.getInfo'))
+              .then(info => ({
+                webgpu: info.gpu?.featureStatus?.webgpu ?? null,
+                webgl: info.gpu?.featureStatus?.webgl ?? null,
+                devices: info.gpu?.devices?.map(d => ({ vendor: d.vendorString, device: d.deviceString })),
+              }))
+              .catch(() => null);
+            page.on('pageerror', error => {
+              if (errors.length < 12) errors.push(error.name);
+            });
+            let response=null;
+            await page.waitForLoadState('domcontentloaded',{timeout:45000}).catch(()=>{});
+            const graphics = await page.evaluate(async () => {
+              const adapter = await Promise.race([
+                navigator.gpu?.requestAdapter()?.catch(() => null),
+                new Promise(resolve => setTimeout(() => resolve(null), 3000)),
+              ]);
+              const gl = document.createElement('canvas').getContext('webgl2');
+              const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+              return {
+                webgpu: !!adapter, webgl2: !!gl,
+                renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+                webgpuVendor: adapter?.info?.vendor || null,
+                webgpuFallback: adapter?.info?.isFallbackAdapter ?? null,
+                webgpuFeatures: adapter ? Array.from(adapter.features).sort() : [],
+              };
+            });
+            const frames = [], results = [], diagnostics=[];
+            const shot = async (name, data={}) => {
+              const state = { name, ...data, worldShown: await page.locator('html.spawn-world-shown').count() > 0,
+                canvasCount: await page.locator('canvas:visible').count() };
+              frames.push(state);
+              await page.screenshot({ path: 'spawn-capture/' + name + '.png', timeout: 25000 });
+            };
+            async function visible(selector,timeout=1000){
+              const end=Date.now()+timeout;
+              do{for(const f of page.frames()){try{const l=f.locator(selector).first();if(await l.isVisible())return l;}catch{}}
+              await page.waitForTimeout(300)}while(Date.now()<end);
+              return null;
+            }
+            async function pointerState(){
+              const locks=[];
+              for(const f of page.frames())try{const x=await f.evaluate(()=>({tag:document.pointerLockElement?.tagName??null,focus:document.hasFocus(),visible:document.visibilityState}));locks.push(x)}catch{}
+              return locks;
+            }
+            async function acquirePointer(row){
+              await page.bringToFront().catch(()=>{});
+              row.pointerChecks=[];
+              for(let attempt=0;attempt<3;attempt++){
+                const before=await pointerState();
+                row.pointerChecks.push({attempt,locks:before});
+                if(before.some(x=>x.tag))return true;
+                // Ordinary click on the largest visible playable canvas, not a synthetic engine state.
+                let best=null;
+                for(const f of page.frames())try{const cs=f.locator('canvas:visible');for(let i=0;i<await cs.count();i++){const c=cs.nth(i),b=await c.boundingBox();if(b&&b.width*b.height>(best?.area??0))best={c,area:b.width*b.height,b}}}catch{}
+                if(best)await best.c.click({position:{x:Math.floor(best.b.width/2),y:Math.floor(best.b.height*.58)},timeout:4000}).catch(()=>{});
+                else await page.mouse.click(640,380).catch(()=>{});
+                await page.waitForTimeout(800);
+              }
+              row.pointerChecks.push({attempt:3,locks:await pointerState()});return row.pointerChecks.at(-1).locks.some(x=>x.tag);
+            }
+            async function describe(phase){
+              const frameButtons=[];for(const f of page.frames()){try{frameButtons.push({buttons:(await f.locator('button:visible').allTextContents()).map(x=>x.trim()).filter(Boolean).slice(0,40),heroCount:await f.locator('button.fhero').count()})}catch{}}
+              diagnostics.push({phase,frameButtons});
+            }
+            // The public page can set world-shown before the original models and terrain textures render.
+            // Gate reference captures by observed screenshot detail, not just a timer or DOM flag.
+            function floorTextureScore(png){const W=png.width,H=png.height,lum=(x,y)=>{const i=(y*W+x)*4;return .2126*png.data[i]+.7152*png.data[i+1]+.0722*png.data[i+2]};let n=0,edges=0;for(let y=Math.floor(H*.55);y+1<Math.floor(H*.83);y+=2)for(let x=Math.floor(W*.1);x<Math.floor(W*.9);x+=2){n++;if(Math.abs(lum(x,y+1)-lum(x,y))>3)edges++;}return edges/Math.max(1,n)}
+            async function waitRendered(hero){
+              const end=Date.now()+155000,checks=[];let consecutive=0,last=null;
+              do{
+                last=await page.screenshot({type:'png',timeout:25000});
+                const png=PNG.sync.read(last),W=png.width,H=png.height,lum=(x,y)=>{let i=(Math.min(H-1,Math.floor(y*H/227))*W+Math.min(W-1,Math.floor(x*W/400)))*4;return png.data[i]*.2126+png.data[i+1]*.7152+png.data[i+2]*.0722};
+                // Same central ROI calibrated on actual blank Vaelor and fully-rendered original scenes.
+                let n=0,sum=0,sq=0,dark=0,edges=0,ec=0;for(let y=55;y<185;y++)for(let x=85;x<315;x++){const l=lum(x,y);n++;sum+=l;sq+=l*l;if(l<95)dark++;if(x<314){edges+=Math.abs(l-lum(x+1,y))>10?1:0;ec++;}if(y<184){edges+=Math.abs(l-lum(x,y+1))>10?1:0;ec++;}}
+                const stats={dark:dark/n,edge:2*edges/ec,sd:Math.sqrt(Math.max(0,sq/n-(sum/n)**2)),floorTexture:floorTextureScore(png)};checks.push(stats);
+                if(stats.dark>.12&&stats.edge>.30&&stats.sd>38&&stats.floorTexture>.075)consecutive++;else consecutive=0;
+                if(consecutive>=2){await writeFile('spawn-capture/'+hero+'-ready-rendered.png',last);return {ready:true,checks};}
+                await page.waitForTimeout(4000);
+              }while(Date.now()<end);
+              if(last)await writeFile('spawn-capture/'+hero+'-render-not-ready.png',last);
+              return {ready:false,checks};
+            }
+            async function viewDither(){
+              const png=PNG.sync.read(await page.screenshot({type:'png',timeout:25000})),W=png.width,H=png.height;
+              const values=[];const lum=(x,y)=>{const i=(y*W+x)*4;return .2126*png.data[i]+.7152*png.data[i+1]+.0722*png.data[i+2]};
+              for(let y=Math.floor(.13*H);y+8<Math.floor(.75*H);y+=8)for(let x=Math.floor(.18*W);x+8<Math.floor(.81*W);x+=8){
+                let sum=0,dx=0,dy=0;for(let j=0;j<8;j++)for(let i=0;i<8;i++){const l=lum(x+i,y+j);sum+=l;if(i<7)dx+=Math.abs(l-lum(x+i+1,y+j));if(j<7)dy+=Math.abs(l-lum(x+i,y+j+1))}
+                if(sum/64>45&&sum/64<215)values.push(dx/56+dy/56);
+              }
+              values.sort((a,b)=>a-b);return values.length?values[Math.floor(values.length/2)]:null;
+            }
+            async function reframeOrdinarily(row,name){
+              row.ditherChecks=[];for(let i=0;i<4;i++){
+                const median=await viewDither();row.ditherChecks.push({attempt:i,median});
+                const floor=floorTextureScore(PNG.sync.read(await page.screenshot({type:'png',timeout:25000})));row.ditherChecks.at(-1).floorTexture=floor;if(median!==null&&median<20&&floor>.10)return true;
+                // A near gate's original dithering is valid scene behavior but blocks FX scoring.
+                // Move normally rather than removing geometry, changing rendering or teleporting.
+                await page.keyboard.down('s');await page.waitForTimeout(500);await page.keyboard.up('s');
+                if(i===1||floor<.10){await page.keyboard.down('d');await page.waitForTimeout(850);await page.keyboard.up('d')}
+                await page.waitForTimeout(300);
+              }
+              await shot(name+'-possibly-obscured',{hero:name,reason:'dither or floor texture gate failed; manually review, not automatic acceptance'});return false;
+            }
+            async function currentHero(){
+              for(const f of page.frames()){try{const t=await f.locator('body').innerText({timeout:1200});if(/战旗横扫|Banner Sweep/.test(t)&&/最后誓言|Last Vow/.test(t))return 'aldric';if(/Momentum|动量|势能/.test(t)&&/Rook|鲁克/.test(t))return 'rook'}catch{}}
+              return null;
+            }
+            async function leave(){
+              // The published keybinds.js maps options to O, not Escape.
+              await page.keyboard.press('o');await page.waitForTimeout(1200);
+              let exit=await visible('button:has-text("Leave match"),button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("离开对局")',5000);
+              if(!exit){await page.keyboard.press('o');await page.waitForTimeout(1200);exit=await visible('button:has-text("Leave match"),button:has-text("退出对战"),button:has-text("Leave battle"),button:has-text("离开对局")',5000)}
+              if(exit){await exit.click({timeout:8000});await page.waitForTimeout(800);const yes=await visible('button.btn.red:has-text("Leave"):not(:has-text("Leave match")),button:has-text("确认退出"),button:has-text("确认离开")',3500);if(yes)await yes.click({timeout:8000});await page.waitForTimeout(2200);if(await visible('button.fhero',30000))return true;}
+              await describe('exit-not-found');await shot('exit-not-found');return false;
+            }
+            // CDP screencast records the actual composited viewport throughout
+            // a cast instead of a sequence of blocking, multi-second PNGs.
+            const cdp=await page.context().newCDPSession(page);
+            const clips=[];
+            // Read only the public, rendered ultimate HUD; never alter charge or cooldown.
+            async function readUltimate(){
+              for(const f of page.frames())try{
+                const el=f.locator('#cf .hand .ult').first();
+                if(!await el.isVisible())continue;
+                const style=await el.getAttribute('style')||'';
+                const p=style.match(/--p:\s*(\d+)/);
+                const label=await el.innerText({timeout:1200});
+                return {percent:p?Number(p[1]):null,ready:/READY/.test(label),label:label.slice(0,60)};
+              }catch{}
+              return {percent:null,ready:false};
+            }
+            async function tryEngage(row,hero){
+              row.chargeChecks=[];row.aimChecks=[];let cursor={x:640,y:360};
+              // Actual source player movement and ordinary attack/skills only.
+              await page.mouse.click(640,360).catch(()=>{});
+              await page.keyboard.down('d');await page.keyboard.down('Shift');await page.waitForTimeout(3200);await page.keyboard.up('d');await page.keyboard.up('Shift');
+              await shot(hero+'-route-flank',{hero});
+              await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(14500);await page.keyboard.up('w');await page.keyboard.up('Shift');
+              await shot(hero+'-route-forward',{hero});
+              for(let attempt=0;attempt<18;attempt++){
+                const charge=await readUltimate();row.chargeChecks.push(charge);
+                if(charge.ready||charge.percent===100)return true;
+                if(charge.percent===null||!await visible('#cf .hand .ult',1200))return false;
+                // Ordinary player aim based on actual visible red health-bar pixels, not game state.
+                const image=PNG.sync.read(await page.screenshot({type:'png',timeout:25000}));let candidate=null;
+                for(let y=140;y<Math.min(547,image.height-153);y+=2){let x0=-1;for(let x=207;x<=Math.min(1073,image.width-200);x++){
+                  const i=(y*image.width+x)*4,r=image.data[i],g=image.data[i+1],b=image.data[i+2],red=r>105&&r>g*1.55&&r>b*1.35&&g<135;
+                  if(red&&x0<0)x0=x;if((!red||x===Math.min(1073,image.width-200))&&x0>=0){const w=x-x0;if(w>=8&&w<=90){const cx=x0+w/2,score=w-0.065*Math.abs(cx-640)-0.03*Math.abs(y-340);if(!candidate||score>candidate.score)candidate={x:cx,y,w,score};}x0=-1;}
+                }}
+                if(candidate&&candidate.score>0){const dx=Math.max(-210,Math.min(210,(candidate.x-640)*.42)),dy=Math.max(-125,Math.min(125,(candidate.y+52-360)*.35));cursor.x=Math.max(60,Math.min(1220,cursor.x+dx));cursor.y=Math.max(70,Math.min(667,cursor.y+dy));await page.mouse.move(cursor.x,cursor.y,{steps:4});row.aimChecks.push({attempt,candidate,dx,dy});}else row.aimChecks.push({attempt,candidate:null});
+                if(attempt%3===1){await page.keyboard.down('a');await page.waitForTimeout(700);await page.keyboard.up('a')}
+                if(attempt%3===2){await page.keyboard.down('d');await page.waitForTimeout(1400);await page.keyboard.up('d')}
+                await page.keyboard.down('w');await page.keyboard.down('Shift');
+                await page.mouse.down({button:'left'});
+                await page.waitForTimeout(7000);
+                await page.mouse.up({button:'left'});await page.keyboard.up('w');await page.keyboard.up('Shift');
+                await page.keyboard.down('q');await page.waitForTimeout(hero==='vaelor'?1350:120);await page.keyboard.up('q');await page.waitForTimeout(500);
+                await page.keyboard.press('e');await page.waitForTimeout(500);await page.mouse.click(cursor.x,cursor.y,{button:'right'}).catch(()=>{});await page.waitForTimeout(600);
+                await shot(hero+'-engage-'+attempt,{hero,attempt,charge});
+              }
+              const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
+            }
+            async function captureClip(hero,action){
+              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[];
+              const onFrame=event=>{
+                void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
+                const at=Date.now(),interval=castAt===null||at-castAt<2600?33:110;if(at-last<interval||seq>=155)return;last=at;
+                const file=hero+'-'+action+'-seq-'+String(seq++).padStart(3,'0')+'.jpg';
+                samples.push({file,tMs:at,frameTimestamp:event.metadata?.timestamp??null});
+                pending.push(writeFile('spawn-capture/'+file,Buffer.from(event.data,'base64')));
+              };
+              cdp.on('Page.screencastFrame',onFrame);
+              try{
+                await cdp.send('Page.startScreencast',{format:'jpeg',quality:76,maxWidth:1280,maxHeight:720,everyNthFrame:1});
+                await page.waitForTimeout(300);castAt=Date.now();inputs.push({action,down:true,wallMs:0});
+                if(action==='attack'||action==='alt')await page.mouse.down({button:action==='attack'?'left':'right'});else await page.keyboard.down(action);
+                await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
+                if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
+                inputs.push({action,down:false,wallMs:Date.now()-castAt});
+                if(hero==='ysolde'&&action==='e'){await page.waitForTimeout(80);await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});await page.waitForTimeout(900);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});await page.waitForTimeout(200);await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(120);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});}
+                await page.waitForTimeout(action==='e'?7500:action==='q'?8500:6200);
+              }finally{
+                await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
+                clips.push({hero,action,castAt,inputs,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
+                await writeFile('spawn-capture/clip-manifest.json',JSON.stringify({clips},null,2));
+              }
+            }
+            const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
+            const heroes = ['ysolde'];
+            for(const name of heroes){
+              const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
+              try{
+                let pick=await visible('button.fhero',2000);
+                const current=await currentHero();
+                if(!pick&&current===name&&await visible('#cf .hand .ult',5000)){row.resumed=true;row.selected=true;row.entered=true;await shot(name+'-resume',{hero:name});}
+                else{
+                  if(!pick){await leave();pick=await visible('button.fhero',25000);}
+                  if(!pick)throw new Error('hero-picker-unavailable');
+                  // A clicked button may only be hovered while the game frame is delayed.
+                  // The picker displays the actual selected champion as aria-pressed/on and #skills-<champ>.
+                  let deck=null;
+                  for(let attempt=0;attempt<4&&!deck;attempt++){
+                    const hero=await visible('button.fhero[onclick*="'+name+'"]',10000);if(!hero)throw new Error('hero-selection-unavailable');
+                    await hero.click({timeout:8000});
+                    const selected=await visible('button.fhero.on[aria-pressed="true"][onclick*="'+name+'"]',7000);
+                    if(selected)deck=await visible('#skills-'+name,7000);
+                  }
+                  if(!deck){await shot(name+'-selection-not-confirmed',{hero:name});throw new Error('hero-selection-not-confirmed');}
+                  row.selected=true;row.expectedSkills=(await deck.locator('.fskill b').allTextContents()).map(x=>x.trim()).filter(Boolean);
+                  row.expectedHero=(await deck.locator('.fowner b').first().innerText()).trim();
+                  await shot(name+'-selection',{hero:name,selectedHero:row.expectedHero});
+                  let hud=null;
+                  for(let attempt=0;attempt<3&&!hud;attempt++){
+                    const play=await visible('button.fplay[onclick*="'+name+'"]',10000);if(play&&await play.isEnabled())await play.click({timeout:12000});
+                    hud=await visible('#cf .hand .ult',25000);
+                  }
+                  if(!hud){await shot(name+'-no-battle-hud',{hero:name});throw new Error('actual-battle-hud-not-visible');}
+                  row.entered=true;await page.waitForTimeout(42000);
+                }
+                if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-before-capture');await shot(name+'-ready',{hero:name});row.renderGate=await waitRendered(name);if(!row.renderGate.ready)throw new Error('scene-not-fully-rendered');
+                const damage=await visible('#hero-damage',5000);
+                row.actualHud=damage?(await damage.innerText({timeout:2000})).trim():null;
+                const normalize=t=>t.replace(/\s+/g,'');
+                // Picker and battle HUD have separate Chinese localization strings. A known actual battle HUD signature confirms Vaelor.
+                const knownBattleNames={vaelor:['树心箭','疾刺','荆棘之雨','缠杀根须'],kaelthas:['日耀','烬印','上升气流','落日'],vespera:['笑面具','消失戏法','鎏金镣铐','第二面孔'],malakor:['幽影尖刺','暗影步','回声帷幕','遮天蔽日'],veyran:['符印斩','符印降临','闪烁突刺','符文屏障'],jaina:['蛇矛','牙落','霜息','判决'],ysolde:['时刻印记','最后一粒沙','时间回溯','凝滞沙漏'],sniper:['铁雨','稳定瞄准','火药反冲','精准狙击']};
+                row.expectedBattleSkills=knownBattleNames[name]??[];
+                row.hudMatches=[...new Set([...(row.expectedSkills??[]),...row.expectedBattleSkills])].filter(t=>row.actualHud&&normalize(row.actualHud).includes(normalize(t)));
+                row.identityConfirmed=row.hudMatches.length>=2;
+                if(row.actualHud&&row.expectedSkills?.length&&!row.identityConfirmed){
+                  await shot(name+'-identity-mismatch',{hero:name,expected:row.expectedHero});row.identityNeedsVisualReview=true; // not accepted as a hero match without manual visual evidence
+                }
+                // Release pointer lock before positioning the mouse, so the selection-button click
+                // does not accidentally turn the camera. Then normal player input only.
+                for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
+                await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
+                await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
+                  if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
+                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);row.poseBefore??={};row.poseBefore[action]=pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=pose();
+                  row.attempted.push(action);await page.waitForTimeout(800);
+                  await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
+                }
+                row.ultimateBefore=await readUltimate();
+                let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
+                // Pilot captures ordinary cast and pose; do not put charge into the game.
+                if(charged){await captureClip(name,'r');row.attempted.push('r');}
+                else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
+                await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
+                row.left=await leave();
+              }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
+              results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure&&await visible('#cf .hand .ult',1000))await leave().catch(()=>false);
+            }
+            await Promise.allSettled(audioPending);
+            const report = { audioRequests, runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
+            await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
+            console.log(JSON.stringify(report));
+          } finally {
+            await browser.close();
+          }
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-06-capture-${{ matrix.runner }}
+          path: spawn-capture/
+          if-no-files-found: warn
+          retention-days: 3
