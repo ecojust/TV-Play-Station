@@ -48,7 +48,7 @@ jobs:
           import { chromium } from 'playwright';
           import { appendFile, writeFile } from 'node:fs/promises';
           import { PNG } from 'pngjs';
-          import { execFileSync } from 'node:child_process';
+          import { execFileSync, execFile } from 'node:child_process';
 
           const url = new URL('https://www.spawn.co/@izkimar/league-of-spawn/@juzisang/mod-3');
           const token = process.env.SPAWN_TOKEN?.trim();
@@ -84,14 +84,15 @@ jobs:
           if(!port)try{port=portOf(clientCall(['status']))}catch{}
           if(!port||Number(port)>65535)throw new Error('Official client did not return a local CDP port');
           const browser=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:25000});
-          const pose=()=>{
+          const pose=async()=>{
             try{
-              const out=clientCall(['where'],25000);
+              const out=await new Promise((resolve,reject)=>execFile('spawn',['client','where'],{encoding:'utf8',timeout:7000,env:clientEnv,maxBuffer:1024*1024},(err,stdout)=>err?reject(err):resolve(stdout)));
               // Never persist raw client output (it may contain chat or player names).
-              const rows=out.split(/\r?\n/).filter(x=>/^\s*(body|pose|you|position|rotation|heading|look)\b/i.test(x)).map(x=>({kind:x.trim().match(/^[a-z]+/i)?.[0].toLowerCase(),numbers:(x.match(/-?\d+(?:\.\d+)?/g)??[]).map(Number)})).filter(x=>x.numbers.length>=1);
+              const rows=out.split(/\r?\n/).filter(x=>/^\s*(position|look)\b/i.test(x)).map(x=>{const kind=x.trim().match(/^[a-z]+/i)?.[0].toLowerCase();return {kind,numbers:(x.match(/-?\d+(?:\.\d+)?/g)??[]).map(Number).slice(0,kind==='position'?3:2)}}).filter(x=>x.numbers.length===(x.kind==='position'?3:2));
               return {available:rows.length>0,rows};
             }catch{return {available:false}}
           };
+          const xOf=p=>p.rows?.find(r=>r.kind==='position')?.numbers?.[0]??null;
           try {
             const page=browser.contexts()[0]?.pages()[0];
             if(!page)throw new Error('Official client has no rendered page');
@@ -147,6 +148,15 @@ jobs:
               };
             });
             const frames = [], results = [], diagnostics=[];
+            async function walkNearFriendlyDoor(){
+              const trace=[];let current=await pose();
+              for(let i=0;i<9;i++){
+                const x=xOf(current);trace.push({at:Date.now(),pose:current});if(x===null||Math.abs(x-117.7)<1)break;
+                const key=x>117.7?'w':'s',hold=Math.max(450,Math.min(1800,Math.round(Math.abs(x-117.7)*440)));
+                await page.keyboard.down(key);await page.waitForTimeout(hold);await page.keyboard.up(key);await page.waitForTimeout(350);current=await pose();
+              }
+              return {trace,final:current};
+            }
             const shot = async (name, data={}) => {
               const state = { name, ...data, worldShown: await page.locator('html.spawn-world-shown').count() > 0,
                 canvasCount: await page.locator('canvas:visible').count() };
@@ -283,10 +293,10 @@ jobs:
               const last=await readUltimate();row.chargeChecks.push(last);return last.ready||last.percent===100;
             }
             async function captureClip(hero,action){
-              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[];
+              const samples=[];let castAt=null,last=-Infinity,seq=0;const pending=[],inputs=[],poses=[];
               const onFrame=event=>{
                 void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
-                const at=Date.now(),interval=castAt===null||at-castAt<2600?33:110;if(at-last<interval||seq>=155)return;last=at;
+                const at=Date.now(),interval=castAt===null||at-castAt<2600?33:110;if(at-last<interval||seq>=240)return;last=at;
                 const file=hero+'-'+action+'-seq-'+String(seq++).padStart(3,'0')+'.jpg';
                 samples.push({file,tMs:at,frameTimestamp:event.metadata?.timestamp??null});
                 pending.push(writeFile('spawn-capture/'+file,Buffer.from(event.data,'base64')));
@@ -299,11 +309,19 @@ jobs:
                 await page.waitForTimeout(hero==='vaelor'&&action==='q'?1350:hero==='rook'&&action==='r'?780:hero==='sniper'&&action==='q'?350:action==='attack'?650:120);
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
                 inputs.push({action,down:false,wallMs:Date.now()-castAt});
-                if(hero==='ysolde'&&action==='e'){await page.waitForTimeout(80);await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});await page.waitForTimeout(900);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});await page.waitForTimeout(200);await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(120);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});}
-                await page.waitForTimeout(action==='e'?7500:action==='q'?8500:6200);
+                if(hero==='ysolde'&&action==='e'){
+                  await page.waitForTimeout(350);
+                  await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});
+                  await page.waitForTimeout(1700);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});
+                  const at=Date.now()-castAt,moved=await pose();poses.push({phase:'after-w-before-recast',at,readFinished:Date.now()-castAt,pose:moved});
+                  if(xOf(moved)!==null&&xOf(moved)>114.3&&Date.now()-castAt<2800){await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});await page.waitForTimeout(650);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});}
+                  await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(130);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});
+                  await page.waitForTimeout(350);const at2=Date.now()-castAt;poses.push({phase:'after-recast',at:at2,pose:await pose(),readFinished:Date.now()-castAt});
+                }
+                await page.waitForTimeout(action==='e'?9000:action==='q'?16000:6200);
               }finally{
                 await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
-                clips.push({hero,action,castAt,inputs,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
+                clips.push({hero,action,castAt,inputs,poses,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
                 await writeFile('spawn-capture/clip-manifest.json',JSON.stringify({clips},null,2));
               }
             }
@@ -355,10 +373,10 @@ jobs:
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(640,360);row.pointerAcquired=await acquirePointer(row);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                await page.keyboard.down('w');await page.waitForTimeout(5100);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);row.ownPose=await pose();await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
                 for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
                   if(name==='sniper'&&action==='q'){row.groundAimLocked=(await pointerState()).some(x=>x.tag);if(!row.groundAimLocked)row.groundAimLocked=await acquirePointer(row);await shot(name+'-ground-aim-before',{hero:name,ordinaryMouse:true,locked:row.groundAimLocked});if(row.groundAimLocked){await page.mouse.move(640,360);await page.mouse.move(640,565,{steps:12});await page.waitForTimeout(1000);}await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true,locked:(await pointerState()).some(x=>x.tag)});}
-                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);row.poseBefore??={};row.poseBefore[action]=pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=pose();
+                  if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);if(name==='ysolde'&&action==='e')row.doorApproach=await walkNearFriendlyDoor();row.poseBefore??={};row.poseBefore[action]=await pose();await captureClip(name,action);row.poseAfter??={};row.poseAfter[action]=await pose();
                   row.attempted.push(action);await page.waitForTimeout(800);
                   await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
                 }
