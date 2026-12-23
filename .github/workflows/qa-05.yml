@@ -92,7 +92,16 @@ jobs:
           });
           try {
             const page = await browser.newPage({ viewport: { width: 1600, height: 909 }, deviceScaleFactor: 1, locale: 'zh-CN' });
-            const errors = [];
+            const errors = [],audioRequests=[],audioPending=[];
+            const permittedAudio=['sfx-void-body-dissolving-into-violet-motes-shimmer.mp3','sfx-violet-motes-rushing-in-reforming-body-whoomp.mp3'];
+            page.on('response', response=>{
+              const path=new URL(response.url()).pathname,name=permittedAudio.find(n=>path.endsWith('/'+n));
+              if(!name)return;
+              const row={name,status:response.status(),type:response.headers()['content-type']??null};audioRequests.push(row);
+              if(response.status()===200&&/^audio\//.test(row.type??'')){
+                audioPending.push(response.body().then(async b=>{if(b.length>0&&b.length<3000000){row.bytes=b.length;await writeFile('spawn-capture/source-'+name,b)}}).catch(()=>{row.bodyUnavailable=true}));
+              }
+            });
             const gpuMessages = {};
             const categories = [
               /shader-f16/i, /requestAdapter/i, /requestDevice/i, /device lost/i,
@@ -161,15 +170,16 @@ jobs:
             }
             // The public page can set world-shown before the original models and terrain textures render.
             // Gate reference captures by observed screenshot detail, not just a timer or DOM flag.
+            function floorTextureScore(png){const W=png.width,H=png.height,lum=(x,y)=>{const i=(y*W+x)*4;return .2126*png.data[i]+.7152*png.data[i+1]+.0722*png.data[i+2]};let n=0,edges=0;for(let y=Math.floor(H*.55);y+1<Math.floor(H*.83);y+=2)for(let x=Math.floor(W*.1);x<Math.floor(W*.9);x+=2){n++;if(Math.abs(lum(x,y+1)-lum(x,y))>3)edges++;}return edges/Math.max(1,n)}
             async function waitRendered(hero){
-              const end=Date.now()+125000,checks=[];let consecutive=0,last=null;
+              const end=Date.now()+155000,checks=[];let consecutive=0,last=null;
               do{
                 last=await page.screenshot({type:'png',timeout:25000});
                 const png=PNG.sync.read(last),W=png.width,H=png.height,lum=(x,y)=>{let i=(Math.min(H-1,Math.floor(y*H/227))*W+Math.min(W-1,Math.floor(x*W/400)))*4;return png.data[i]*.2126+png.data[i+1]*.7152+png.data[i+2]*.0722};
                 // Same central ROI calibrated on actual blank Vaelor and fully-rendered original scenes.
                 let n=0,sum=0,sq=0,dark=0,edges=0,ec=0;for(let y=55;y<185;y++)for(let x=85;x<315;x++){const l=lum(x,y);n++;sum+=l;sq+=l*l;if(l<95)dark++;if(x<314){edges+=Math.abs(l-lum(x+1,y))>10?1:0;ec++;}if(y<184){edges+=Math.abs(l-lum(x,y+1))>10?1:0;ec++;}}
-                const stats={dark:dark/n,edge:2*edges/ec,sd:Math.sqrt(Math.max(0,sq/n-(sum/n)**2))};checks.push(stats);
-                if(stats.dark>.12&&stats.edge>.30&&stats.sd>38)consecutive++;else consecutive=0;
+                const stats={dark:dark/n,edge:2*edges/ec,sd:Math.sqrt(Math.max(0,sq/n-(sum/n)**2)),floorTexture:floorTextureScore(png)};checks.push(stats);
+                if(stats.dark>.12&&stats.edge>.30&&stats.sd>38&&stats.floorTexture>.075)consecutive++;else consecutive=0;
                 if(consecutive>=2){await writeFile('spawn-capture/'+hero+'-ready-rendered.png',last);return {ready:true,checks};}
                 await page.waitForTimeout(4000);
               }while(Date.now()<end);
@@ -188,14 +198,14 @@ jobs:
             async function reframeOrdinarily(row,name){
               row.ditherChecks=[];for(let i=0;i<4;i++){
                 const median=await viewDither();row.ditherChecks.push({attempt:i,median});
-                if(median!==null&&median<20)return;
+                const floor=floorTextureScore(PNG.sync.read(await page.screenshot({type:'png',timeout:25000})));row.ditherChecks.at(-1).floorTexture=floor;if(median!==null&&median<20&&floor>.10)return true;
                 // A near gate's original dithering is valid scene behavior but blocks FX scoring.
                 // Move normally rather than removing geometry, changing rendering or teleporting.
                 await page.keyboard.down('s');await page.waitForTimeout(500);await page.keyboard.up('s');
-                if(i===1){await page.keyboard.down('d');await page.waitForTimeout(400);await page.keyboard.up('d')}
+                if(i===1||floor<.10){await page.keyboard.down('d');await page.waitForTimeout(850);await page.keyboard.up('d')}
                 await page.waitForTimeout(300);
               }
-              await shot(name+'-possibly-obscured',{hero:name,reason:'dither check still high; manually review, not automatic acceptance'});
+              await shot(name+'-possibly-obscured',{hero:name,reason:'dither or floor texture gate failed; manually review, not automatic acceptance'});return false;
             }
             async function currentHero(){
               for(const f of page.frames()){try{const t=await f.locator('body').innerText({timeout:1200});if(/战旗横扫|Banner Sweep/.test(t)&&/最后誓言|Last Vow/.test(t))return 'aldric';if(/Momentum|动量|势能/.test(t)&&/Rook|鲁克/.test(t))return 'rook'}catch{}}
@@ -274,7 +284,7 @@ jobs:
                 if(action==='attack'||action==='alt')await page.mouse.up({button:action==='attack'?'left':'right'});else await page.keyboard.up(action);
                 inputs.push({action,down:false,wallMs:Date.now()-castAt});
                 if(hero==='ysolde'&&action==='e'){await page.waitForTimeout(80);await page.keyboard.down('w');inputs.push({action:'w',down:true,wallMs:Date.now()-castAt});await page.waitForTimeout(900);await page.keyboard.up('w');inputs.push({action:'w',down:false,wallMs:Date.now()-castAt});await page.waitForTimeout(200);await page.keyboard.down('e');inputs.push({action:'e',down:true,recast:true,wallMs:Date.now()-castAt});await page.waitForTimeout(120);await page.keyboard.up('e');inputs.push({action:'e',down:false,recast:true,wallMs:Date.now()-castAt});}
-                await page.waitForTimeout(action==='e'?7000:6200);
+                await page.waitForTimeout(action==='e'?7500:action==='q'?8500:6200);
               }finally{
                 await cdp.send('Page.stopScreencast').catch(()=>{});cdp.off('Page.screencastFrame',onFrame);await Promise.all(pending);
                 clips.push({hero,action,castAt,inputs,frames:samples.map(f=>({...f,tMs:castAt===null?null:f.tMs-castAt,renderMs:f.frameTimestamp===null||castAt===null?null:Math.round(f.frameTimestamp*1000-castAt)}))});
@@ -282,7 +292,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['ysolde','sniper'];
+            const heroes = ['seris','veyran','malakor'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -329,8 +339,8 @@ jobs:
                 // does not accidentally turn the camera. Then normal player input only.
                 for(const fr of page.frames())try{await fr.evaluate(()=>{if(document.pointerLockElement)document.exitPointerLock()})}catch{}
                 await page.mouse.move(800,454);await page.mouse.click(800,454);await page.waitForTimeout(500);
-                await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});
-                for(const action of name==='ysolde'?['q','e']:['q','alt','e']){
+                await page.keyboard.down('w');await page.waitForTimeout(3300);await page.keyboard.up('w');row.positionQuality=await reframeOrdinarily(row,name);await shot(name+'-position',{hero:name});if(!row.positionQuality)throw new Error('position-texture-or-dither-failed');
+                for(const action of name==='seris'?['e']:['attack','q','alt','e']){
                   if(name==='sniper'&&action==='q'){await page.mouse.move(800,640,{steps:8});await page.waitForTimeout(700);await shot(name+'-ground-aim',{hero:name,ordinaryMouse:true});}
                   if(!await visible('#cf .hand .ult',5000))throw new Error('battle-hud-lost-'+action);await captureClip(name,action);
                   row.attempted.push(action);await page.waitForTimeout(800);
@@ -338,7 +348,7 @@ jobs:
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&['ysolde','sniper'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
+                if(!charged&&['malakor','veyran'].includes(name)&&row.identityConfirmed&&row.ultimateBefore.percent!==null)charged=await tryEngage(row,name);
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
                 await writeFile('spawn-capture/manifest.json',JSON.stringify({results:[...results,row],frames,diagnostics,clips},null,2));
@@ -346,7 +356,8 @@ jobs:
               }catch(err){row.failure=String(err?.message??'capture-failed').slice(0,150);}
               results.push(row);await writeFile('spawn-capture/manifest.json',JSON.stringify({results,frames,diagnostics},null,2));if(row.failure&&await visible('#cf .hand .ult',1000))await leave().catch(()=>false);
             }
-            const report = { runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
+            await Promise.allSettled(audioPending);
+            const report = { audioRequests, runner: process.env.MATRIX_RUNNER, platform: process.platform, arch: process.arch, responseStatus: response?.status(), graphics, browserGpu, frames, results, diagnostics, gpuMessages, errors };
             await writeFile('spawn-capture/status.json', JSON.stringify(report, null, 2));
             console.log(JSON.stringify(report));
           } finally {
