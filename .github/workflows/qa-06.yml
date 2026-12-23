@@ -326,7 +326,7 @@ jobs:
               }
             }
             const initialPicker=await visible('button.fhero',20000);if(!initialPicker)await page.waitForTimeout(70000);await shot('00-ready');await describe('ready');
-            const heroes = ['malakor','veyran'];
+            const heroes = ['veyran'];
             for(const name of heroes){
               const row={hero:name,attempted:[],selected:false,entered:false,resumed:false};
               try{
@@ -382,7 +382,7 @@ jobs:
                 }
                 row.ultimateBefore=await readUltimate();
                 let charged=row.ultimateBefore.ready||row.ultimateBefore.percent===100;
-                if(!charged&&name==='rook'){await tryEngage(row,name);row.ultimateAfter=await readUltimate();charged=row.ultimateAfter.ready||row.ultimateAfter.percent===100;}
+                if(!charged&&name==='veyran'){await tryEngage(row,name);row.ultimateAfter=await readUltimate();charged=row.ultimateAfter.ready||row.ultimateAfter.percent===100;}
                 // Pilot captures ordinary cast and pose; do not put charge into the game.
                 if(charged){await captureClip(name,'r');row.attempted.push('r');}
                 else{row.ultimateUnverified='HUD did not show a fully charged ultimate; no accepted R sample';await shot(name+'-r-not-ready',{hero:name,charge:await readUltimate()});}
