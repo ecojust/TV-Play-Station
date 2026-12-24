@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        runner: [macos-15, macos-26, windows-2025]
+        runner: [xcode-27, macos-26-intel, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
     defaults:
@@ -36,7 +36,7 @@ jobs:
           try {
             // Use supported default graphics on a different runner; never force
             // WebGPU past a disabled-graphics warning or bypass sign-in.
-            browser = await chromium.launch({channel:'chrome',headless:process.platform==='win32',chromiumSandbox:true,args:['--mute-audio']});
+            browser = await chromium.launch({channel:'chrome',headless:process.platform!=='darwin',chromiumSandbox:true,args:['--mute-audio']});
             const context = await browser.newContext({viewport:report.viewport,deviceScaleFactor:1,locale:'zh-CN'});
             await context.route('**/*',async route=>{
               const req=route.request(), path=new URL(req.url()).pathname.toLowerCase();
