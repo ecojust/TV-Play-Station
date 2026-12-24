@@ -1,0 +1,85 @@
+name: Visual QA 10
+run-name: Visual QA 10
+on:
+  push:
+    branches: ['qa/visual-10']
+    paths: ['.github/workflows/qa-10.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        runner: [macos-15, macos-26, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare browser
+        run: npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+      - name: Check normal public rendering
+        env:
+          QA_RUNNER: ${{ matrix.runner }}
+        run: |
+          mkdir -p visual-qa
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { writeFile } from 'node:fs/promises';
+          import { PNG } from 'pngjs';
+          const target = 'https://www.spawn.co/@juzisang/game-14';
+          const report = { runner:process.env.QA_RUNNER, target, sourceVersion:'not independently verified', viewport:{width:1600,height:900}, frames:[], status:'diagnostic', errors:[] };
+          let browser;
+          try {
+            // Use supported default graphics on a different runner; never force
+            // WebGPU past a disabled-graphics warning or bypass sign-in.
+            browser = await chromium.launch({channel:'chrome',headless:process.platform==='win32',chromiumSandbox:true,args:['--mute-audio']});
+            const context = await browser.newContext({viewport:report.viewport,deviceScaleFactor:1,locale:'zh-CN'});
+            await context.route('**/*',async route=>{
+              const req=route.request(), path=new URL(req.url()).pathname.toLowerCase();
+              if(req.resourceType()==='media'||/\.(mp3|ogg|wav|aac|m4a|flac|opus|mp4|webm)$/.test(path)||/(^|[\/_-])(music|soundtrack|bgm)([\/_\-.]|$)/.test(path)){
+                await route.abort();return;
+              }
+              await route.continue();
+            });
+            const page=await context.newPage();
+            page.on('pageerror',()=>report.errors.push('pageerror'));
+            const response=await page.goto(target,{waitUntil:'domcontentloaded',timeout:60000});
+            report.http=response?.status();
+            report.title=await page.title().catch(()=>null);
+            const start=Date.now();
+            for(const second of [15,45,90]){
+              await page.waitForTimeout(Math.max(0,second*1000-(Date.now()-start)));
+              const diag=await page.evaluate(async()=>{
+                const body=document.body?.innerText??'';
+                const disabled=/keeps game graphics off|graphics (?:are |is )?disabled|play this game in the spawn app|webgpu (?:is )?not supported/i.test(body);
+                const login=/sign in to (?:play|continue)|log in to (?:play|continue)|登录后(?:游玩|继续)/i.test(body);
+                let adapter=null;
+                try {
+                  const a=await Promise.race([navigator.gpu?.requestAdapter(),new Promise(r=>setTimeout(()=>r(null),3000))]);
+                  if(a){const i=a.info;adapter={vendor:i?.vendor??null,architecture:i?.architecture??null,isFallbackAdapter:i?.isFallbackAdapter??null};}
+                } catch {}
+                const canvases=[...document.querySelectorAll('canvas')].map(c=>({width:c.width,height:c.height,visible:c.getBoundingClientRect().width>0&&c.getBoundingClientRect().height>0}));
+                return {disabled,login,webgpu:!!navigator.gpu,adapter,canvases};
+              });
+              const filename='visual-qa/frame-'+second+'.png';
+              const raw=await page.screenshot({path:filename,timeout:30000});
+              const png=PNG.sync.read(raw);let sum=0,sum2=0,count=0;
+              for(let y=0;y<png.height;y+=5)for(let x=0;x<png.width;x+=5){const i=4*(y*png.width+x);const v=(png.data[i]+png.data[i+1]+png.data[i+2])/3;sum+=v;sum2+=v*v;count++;}
+              report.frames.push({second,file:filename,width:png.width,height:png.height,brightnessVariance:sum2/count-(sum/count)**2,...diag});
+              if(diag.disabled||diag.login){report.status=diag.disabled?'graphics-settings-blocked':'login-required';break;}
+            }
+            if(report.status==='diagnostic')report.status='review-needed';
+          }catch(e){report.status='capture-failed';report.errors.push(e.name??'error');}
+          finally{await writeFile('visual-qa/report.json',JSON.stringify(report,null,2));await browser?.close().catch(()=>{});}
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: visual-qa-10-${{ matrix.runner }}
+          path: visual-qa/
+          if-no-files-found: warn
+          retention-days: 3
