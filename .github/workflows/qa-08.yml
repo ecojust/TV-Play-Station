@@ -29,20 +29,20 @@ jobs:
           if (!mint.ok) throw new Error('Login API HTTP '+mint.status);
           let loginUrl; try { loginUrl=new URL((await mint.json()).url,url) } catch { throw new Error('Invalid login URL') }
           if(loginUrl.origin!==url.origin||loginUrl.username||loginUrl.password) throw new Error('Unexpected login origin');
-          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--mute-audio']});
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu']});
           try {
             const page=await browser.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:1,locale:'zh-CN'});
             const audioPaths=new Set();
-            page.on('response',r=>{try{const u=new URL(r.url());if(u.hostname==='spawnfile.io'&&/(?:basketball|streetball|bleachers|fast-basketball|quick-air-whoosh|steel-rim-heavy-buzzer|wolf-whistles|stadium-pyro)/i.test(u.pathname)&&/\.(?:mp3|ogg|wav|m4a)$/i.test(u.pathname)&&r.ok())audioPaths.add(u.origin+u.pathname);}catch{}});
+            page.on('response',r=>{try{const u=new URL(r.url());if(!u.username&&!u.password&&/(?:sfx-(?:basketball|streetball|outdoor-packed-streetball|fast-basketball|quick-air-whoosh|steel-rim-heavy-buzzer|wolf-whistles|stadium-pyro|large-basketball|close-bleachers|deep-outdoor-basketball|playground-basketball|steel-basketball)|value\.(?:ec83243eb57b18318da284733bed7d5af91e5bfe3d666ef30a07de458402c9b8|e9ef0e0c6438b2cdb26817d900d5810436cac2f3b11f51c7f62c796759ec2dc8|f0edca5c9679800fad3064341d5e4765cdd99050bc7916ebae41d9c39eac6311|7b069d847bf8218d6bb9aff61d206aa3e42ddba413140b5dde1a9eace8b28db7|d044ffac36505bcf5b3ac50a7b2254208e3f8f581a31305151ba2b8da6c9d221|b89bf7c297364370dcbf3413d1c57d9df16ce581279f2abe0e40d6e9c166359d|7d4268fe790d0361daa0d3585769dd26a242b59ca6acc8d93237d6a2a31a5694|0105e6414718638aa99a7118ee997cd72f6ed5a898562f69b03c7cd6b8c0354a|854543ea9cb2e25ff947a706f8e34e2269dbfad6ed5574ce0e6a154ab450d2a0|f9ee2f3a6acd3275b6df305bb7942dfc585ca7074faccd87057390eb6ddbbc5f|263abc37c14dcd8eb6228c3edca5d79a601d71ac761fb6f3ff890e059cf0bf63|691ed4b45e067337fbf31839f0102bb619579b217833c1ea8f19cb662b583217|7611f6041d0085038481fbc00c9cfebfbe2922c2e7d9c6a5997e17e09cb8d8e6|fa8e6a14d5a1f2e3b75bf235caf717740a35dad4434c7f3258a9258e555b4684|6280d0b4f932f5dc0bae85a2ec19d6ae389e3317ab178de9743786fba52b76d1|4ce8a3c3ed135e770343b95311a4cd32b4a5abd91dc99a9226fe9ead6846d583))/i.test(u.pathname)&&/\.(?:mp3|ogg|wav|m4a)$/i.test(u.pathname)&&r.ok())audioPaths.add(u.origin+u.pathname);}catch{}});
             try { await page.goto(loginUrl.href,{waitUntil:'domcontentloaded',timeout:35000}); await page.waitForURL(u=>u.origin===url.origin&&u.pathname===url.pathname,{timeout:20000}); } catch { throw new Error('Login did not land on target page') }
-            const graphics=await page.evaluate(async()=>{const a=await Promise.race([navigator.gpu?.requestAdapter()?.catch(()=>null),new Promise(r=>setTimeout(()=>r(null),3000))]);return {webgpu:!!a,fallback:a?.info?.isFallbackAdapter??null,vendor:a?.info?.vendor??null};});
+            const checkGraphics=()=>page.evaluate(async()=>{const a=await Promise.race([navigator.gpu?.requestAdapter()?.catch(()=>null),new Promise(r=>setTimeout(()=>r(null),8000))]);return {webgpu:!!a,fallback:a?.info?.isFallbackAdapter??null,vendor:a?.info?.vendor??null};});let graphics={webgpu:false,fallback:null,vendor:null};
             const results=[];
             for(let rep=1;rep<=3;rep++){
               if(rep>1)await page.reload({waitUntil:'domcontentloaded',timeout:35000});
               await page.waitForTimeout(rep===1?90000:45000);
               const status=await page.locator('body').innerText({timeout:5000});
               const blocker=status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|Chrome lost its graphics|Restart Chrome to play|loading the game/i)?.[0]??null;
-              results.push({rep,blocker});if(blocker||!graphics.webgpu||graphics.fallback)continue;
+              graphics=await checkGraphics();results.push({rep,blocker,graphics});if(blocker||!graphics.webgpu||graphics.fallback){await page.screenshot({path:'capture/rep-'+rep+'-diagnostic.jpg',type:'jpeg',quality:85,timeout:15000});continue;}
               await page.keyboard.down('w');await page.waitForTimeout(650+rep*90);await page.keyboard.up('w');
               await page.keyboard.down('KeyK');await page.waitForTimeout(300);
               await page.screenshot({path:'capture/rep-'+rep+'-charge.jpg',type:'jpeg',quality:88,timeout:15000});
