@@ -43,17 +43,17 @@ jobs:
               const status=await page.locator('body').innerText({timeout:5000});
               const blocker=status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|Chrome lost its graphics|Restart Chrome to play|loading the game/i)?.[0]??null;
               results.push({rep,blocker});if(blocker||!graphics.webgpu||graphics.fallback)continue;
-              await page.keyboard.down('w');await page.waitForTimeout(180);await page.keyboard.down('KeyL');await page.waitForTimeout(120);
-              await page.screenshot({path:'capture/rep-'+rep+'-dash.jpg',type:'jpeg',quality:88,timeout:15000});await page.keyboard.up('KeyL');
-              await page.waitForTimeout(rep===1?690:rep===2?770:850);await page.keyboard.up('w');
+              await page.keyboard.down('w');await page.waitForTimeout(1130+(rep-1)*80);await page.keyboard.up('w');
               await page.keyboard.down('KeyK');await page.waitForTimeout(120);await page.keyboard.up('KeyK');
-              await page.waitForTimeout(1700);
-              for(let i=0;i<8;i++){
-                const key=i%2===0?'KeyJ':'KeyK';
-                await page.keyboard.down(i<4?'w':'s');await page.keyboard.press(key);
-                await page.waitForTimeout(100);
+              await page.waitForTimeout(850);
+              await page.screenshot({path:'capture/rep-'+rep+'-score.jpg',type:'jpeg',quality:88,timeout:15000});
+              await page.waitForTimeout(500);
+              for(let i=0;i<9;i++){
+                const key=i%3===2?'KeyK':'KeyJ';const move=i<5?'s':i%2?'a':'d';
+                await page.keyboard.down(move);await page.keyboard.down(key);
+                await page.waitForTimeout(120);await page.keyboard.up(key);
                 await page.screenshot({path:'capture/rep-'+rep+'-def-'+i+'.jpg',type:'jpeg',quality:87,timeout:15000});
-                await page.keyboard.up(i<4?'w':'s');await page.waitForTimeout(180);
+                await page.keyboard.up(move);await page.waitForTimeout(150);
               }
             }
             await writeFile('capture/public-sfx-paths.json',JSON.stringify([...audioPaths].sort(),null,2));
