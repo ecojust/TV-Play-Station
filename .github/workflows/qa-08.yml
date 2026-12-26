@@ -1,0 +1,54 @@
+name: Visual QA 08
+run-name: Visual QA 08
+'on':
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/qa-08.yml']
+permissions: {}
+jobs:
+  visual:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Prepare browser
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx playwright install chromium
+      - name: Capture public reference
+        run: |
+          mkdir -p visual-reference
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { writeFile } from 'node:fs/promises';
+          const u='https://www.spawn.co/@mattshumer/aftershock/@juzisang/meridian';
+          const browser=await chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--mute-audio']});
+          const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+          const report={url:u,frames:[],failed:0,errors:[]};
+          page.on('pageerror',e=>report.errors.push(String(e.message).slice(0,200)));
+          page.on('requestfailed',()=>report.failed++);
+          await page.route('**/*',r=>{
+            const url=new URL(r.request().url());
+            if(r.request().resourceType()==='media'||/\.(?:mp3|wav|ogg|m4a|aac|flac)(?:$|\/)/i.test(url.pathname))return r.abort();
+            return r.continue();
+          });
+          try{
+            await page.goto(u,{waitUntil:'domcontentloaded',timeout:90000});
+            for(const [name,wait] of [['15s',15000],['60s',45000],['105s',45000]]){
+              await page.waitForTimeout(wait);
+              const canvas=await page.locator('canvas').evaluateAll(xs=>xs.map(x=>({width:x.width,height:x.height}))).catch(()=>[]);
+              await page.screenshot({path:'visual-reference/'+name+'.png',timeout:45000});
+              report.frames.push({name,canvas,url:page.url()});
+            }
+          }finally{
+            await writeFile('visual-reference/report.json',JSON.stringify(report,null,2));
+            await browser.close();
+          }
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: visual-reference
+          path: visual-reference/
+          retention-days: 3
+          if-no-files-found: warn
