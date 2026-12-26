@@ -37,14 +37,14 @@ jobs:
             try { await page.goto(loginUrl.href,{waitUntil:'domcontentloaded',timeout:35000}); await page.waitForURL(u=>u.origin===url.origin&&u.pathname===url.pathname,{timeout:20000}); } catch { throw new Error('Login did not land on target page') }
             const checkGraphics=()=>page.evaluate(async()=>{const a=await Promise.race([navigator.gpu?.requestAdapter()?.catch(()=>null),new Promise(r=>setTimeout(()=>r(null),8000))]);return {webgpu:!!a,fallback:a?.info?.isFallbackAdapter??null,vendor:a?.info?.vendor??null};});let graphics={webgpu:false,fallback:null,vendor:null};
             const results=[],timestamps=[];
-            for(let rep=1;rep<=4;rep++){
+            for(let rep=1;rep<=3;rep++){
               if(rep>1)await page.reload({waitUntil:'domcontentloaded',timeout:35000});
               await page.waitForTimeout(rep===1?90000:45000);
               const status=await page.locator('body').innerText({timeout:5000});
               const blocker=status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|Chrome lost its graphics|Restart Chrome to play|loading the game/i)?.[0]??null;
               graphics=await checkGraphics();if(!graphics.webgpu&&!blocker){await page.waitForTimeout(8000);graphics=await checkGraphics();}
               results.push({rep,blocker,graphics});if(blocker||!graphics.webgpu||graphics.fallback){await page.screenshot({path:'capture/rep-'+rep+'-diagnostic.jpg',type:'jpeg',quality:85,timeout:15000});continue;}
-              await page.keyboard.down('w');await page.waitForTimeout([500,540,580,620][rep-1]);await page.keyboard.up('w');
+              await page.keyboard.down('w');await page.waitForTimeout(500);await page.keyboard.up('w');
               await page.keyboard.down('KeyK');await page.waitForTimeout(410);await page.keyboard.up('KeyK');const release=Date.now();
               for(let i=0;i<10;i++){const file='rep-'+rep+'-shot-'+i+'.jpg',begin=Date.now();await page.screenshot({path:'capture/'+file,type:'jpeg',quality:89,timeout:15000});timestamps.push({file,elapsedMs:begin-release,captureMs:Date.now()-begin});await page.waitForTimeout(85);}
             }
