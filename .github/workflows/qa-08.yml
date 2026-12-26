@@ -43,9 +43,13 @@ jobs:
               await page.screenshot({path:'capture/screen-'+seconds+'.png',timeout:20000});
               if(blocker&&!/loading the game/i.test(blocker))break;
             }
-            if(frames.at(-1)?.shown&&!frames.at(-1)?.blocker&&graphics.fallback===false){
+            if(frames.length===2&&!frames.at(-1)?.blocker&&graphics.webgpu&&graphics.fallback===false){
               await page.keyboard.down('w');await page.waitForTimeout(800);await page.keyboard.up('w');
-              for(let i=0;i<6;i++){await page.screenshot({path:'capture/movement-'+i+'.png',timeout:15000});await page.waitForTimeout(150);}
+              await page.screenshot({path:'capture/movement.png',timeout:15000});
+              for(const key of ['KeyK']){
+                await page.keyboard.down(key);await page.waitForTimeout(410);await page.screenshot({path:'capture/charge.png',timeout:15000});await page.keyboard.up(key);
+                for(let i=0;i<8;i++){await page.screenshot({path:'capture/flight-'+i+'.png',timeout:15000});await page.waitForTimeout(120);}
+              }
             }
             await writeFile('capture/status.json',JSON.stringify({graphics,frames},null,2));
             console.log(JSON.stringify({graphics,frames}));
