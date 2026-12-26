@@ -43,13 +43,18 @@ jobs:
               const status=await page.locator('body').innerText({timeout:5000});
               const blocker=status.match(/Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|Chrome lost its graphics|Restart Chrome to play|loading the game/i)?.[0]??null;
               results.push({rep,blocker});if(blocker||!graphics.webgpu||graphics.fallback)continue;
-              await page.screenshot({path:'capture/rep-'+rep+'-opening.jpg',type:'jpeg',quality:90,timeout:15000});
-              await page.keyboard.down('w');await page.waitForTimeout(rep===1?1130:rep===2?1290:1400);await page.keyboard.up('w');
-              await page.screenshot({path:'capture/rep-'+rep+'-approach.jpg',type:'jpeg',quality:90,timeout:15000});
+              await page.keyboard.down('w');await page.waitForTimeout(180);await page.keyboard.down('KeyL');await page.waitForTimeout(120);
+              await page.screenshot({path:'capture/rep-'+rep+'-dash.jpg',type:'jpeg',quality:88,timeout:15000});await page.keyboard.up('KeyL');
+              await page.waitForTimeout(rep===1?690:rep===2?770:850);await page.keyboard.up('w');
               await page.keyboard.down('KeyK');await page.waitForTimeout(120);await page.keyboard.up('KeyK');
-              for(let j=0;j<7;j++){await page.screenshot({path:'capture/rep-'+rep+'-'+j+'.jpg',type:'jpeg',quality:88,timeout:15000});await page.waitForTimeout(100);}
-              await page.keyboard.press('KeyL');await page.waitForTimeout(160);
-              await page.screenshot({path:'capture/rep-'+rep+'-dash.jpg',type:'jpeg',quality:88,timeout:15000});
+              await page.waitForTimeout(1700);
+              for(let i=0;i<8;i++){
+                const key=i%2===0?'KeyJ':'KeyK';
+                await page.keyboard.down(i<4?'w':'s');await page.keyboard.press(key);
+                await page.waitForTimeout(100);
+                await page.screenshot({path:'capture/rep-'+rep+'-def-'+i+'.jpg',type:'jpeg',quality:87,timeout:15000});
+                await page.keyboard.up(i<4?'w':'s');await page.waitForTimeout(180);
+              }
             }
             await writeFile('capture/public-sfx-paths.json',JSON.stringify([...audioPaths].sort(),null,2));
             await writeFile('capture/status.json',JSON.stringify({graphics,results},null,2));
