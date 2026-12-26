@@ -8,13 +8,20 @@ run-name: Visual QA 08
 permissions: {}
 jobs:
   visual:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 8
     steps:
       - name: Prepare browser
         run: |
           npm install --no-save --ignore-scripts playwright@1.58.2
-          npx playwright install chromium
+          if [ "$RUNNER_OS" = "Linux" ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
       - name: Capture public reference
         run: |
           mkdir -p visual-reference
@@ -22,7 +29,7 @@ jobs:
           import { chromium } from 'playwright';
           import { writeFile } from 'node:fs/promises';
           const u='https://www.spawn.co/@mattshumer/aftershock/@juzisang/meridian';
-          const browser=await chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--mute-audio']});
+          const browser=await chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-angle=swiftshader','--mute-audio']});
           const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
           const report={url:u,frames:[],failed:0,errors:[]};
           page.on('pageerror',e=>report.errors.push(String(e.message).slice(0,200)));
@@ -48,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: visual-reference
+          name: visual-reference-${{ matrix.runner }}
           path: visual-reference/
           retention-days: 3
           if-no-files-found: warn
