@@ -1,0 +1,67 @@
+name: Visual QA 37
+run-name: Visual QA 37
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-37.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - name: Install browser client
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          npx playwright install ffmpeg || npx playwright install chromium --only-shell
+          if ! fc-list :lang=zh | grep -q .; then sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN',recordVideo:{dir:'visual',size:{width:960,height:540}}}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:35000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:20000});}catch{throw Error('Login did not reach published game');}
+            const status=[];
+            for(const sec of [30,90]){await page.waitForTimeout(sec===30?30000:60000);status.push({sec,canvas:(await Promise.all(page.frames().map(f=>f.locator('canvas:visible').count()))).reduce((a,b)=>a+b,0),body:(await page.locator('body').innerText()).slice(0,300)});await page.screenshot({path:'visual/preview-'+sec+'.png'});}
+            await page.mouse.click(702,446);
+            const shot=async(name)=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const blue=(im)=>{let n=0;for(let y=399;y<456;y+=2)for(let x=438;x<525;x+=2){const i=(y*im.width+x)*4,r=im.data[i],g=im.data[i+1],b=im.data[i+2];if(b>g*1.12&&g>100&&b>180&&r<210)n++}return n};
+            let confirmed=false;
+            for(let i=0;i<10;i++){await page.waitForTimeout(4000);const im=await shot('begin-'+i);if(blue(im)>100){await page.mouse.click(480,426);confirmed=true;await page.waitForTimeout(7000);break;}}
+            const times=[];
+            for(let i=0;i<3;i++){
+              times.push({label:'end-'+i,at:Date.now()});
+              await page.mouse.click(780,248);await page.waitForTimeout(18000);
+              await page.screenshot({path:'visual/round-'+i+'.png'});
+            }
+            await writeFile('visual/status.json',JSON.stringify({status,times,confirmed},null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-37
+          path: visual/
+          retention-days: 7
