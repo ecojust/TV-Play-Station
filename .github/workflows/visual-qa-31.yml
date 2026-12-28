@@ -12,7 +12,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 7
+    timeout-minutes: 9
     steps:
       - name: Install browser client
         run: npm install --no-save --ignore-scripts playwright@1.58.2
@@ -37,10 +37,11 @@ jobs:
             const page=await browser.newPage({viewport:{width:1600,height:900},deviceScaleFactor:1,locale:'zh-CN'});
             try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:35000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:20000});}catch{throw Error('Login did not reach published game');}
             const status=[];
-            for(const sec of [30,90]){await page.waitForTimeout(sec===30?30000:60000);status.push({sec,canvas:await page.locator('canvas:visible').count(),body:(await page.locator('body').innerText()).slice(0,300)});await page.screenshot({path:'visual/preview-'+sec+'.png'});}
+            for(const sec of [30,90,150,210]){await page.waitForTimeout(sec===30?30000:60000);status.push({sec,canvas:await page.locator('canvas:visible').count(),body:(await page.locator('body').innerText()).slice(0,300)});await page.screenshot({path:'visual/preview-'+sec+'.png'});}
             let control;
             for(const frame of page.frames()){const c=frame.getByText('对战模式',{exact:true});if(await c.count()===1 && await c.isVisible()){control=c;break}}
-            if(control){await control.click({timeout:5000});for(let i=0;i<3;i++){await page.waitForTimeout(10000);await page.screenshot({path:'visual/mode-'+i+'.png'});}}
+            if(control){await control.click({timeout:5000});}else{await page.mouse.click(800,300);}
+            for(let i=0;i<3;i++){await page.waitForTimeout(20000);await page.screenshot({path:'visual/mode-'+i+'.png'});}
             await writeFile('visual/status.json',JSON.stringify({status,modeClicked:!!control},null,2));
           }finally{await browser.close()}
           JS
