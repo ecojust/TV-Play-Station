@@ -1,0 +1,83 @@
+name: Visual QA 76
+run-name: Visual QA 76
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-76.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    steps:
+      - name: Install browser client
+        run: |
+          timeout 90s npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          if ! fc-list :lang=zh | grep -q .; then timeout 45s sudo apt-get install -y -qq fonts-noto-cjk || true; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:45000});}catch{throw Error('Login did not reach published game');}
+            await page.waitForTimeout(45000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            const cdp=await context.newCDPSession(page),timestamps=[];
+            const snap=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});await writeFile('visual/'+name+'.png',Buffer.from(r.data,'base64'));return PNG.sync.read(Buffer.from(r.data,'base64'))};
+            const find=async sel=>{for(const frame of page.frames()){try{const loc=frame.locator(sel);if(await loc.count())return loc}catch{}}return null};
+            await snap('initial');let action='No confirmed power',seq=0,zero=0,boardSaved=false;
+            const writes=[];
+            const onFrame=async ev=>{await cdp.send('Page.screencastFrameAck',{sessionId:ev.sessionId}).catch(()=>{});if(seq>=100)return;const n=seq++,ts=ev.metadata?.timestamp??Date.now()/1000;timestamps.push({i:n,epoch:ts});writes.push(writeFile('visual/cast-'+String(n).padStart(3,'0')+'.jpg',Buffer.from(ev.data,'base64')))};
+            const clickAt=async loc=>{const box=await loc?.first().boundingBox({timeout:3000}).catch(()=>null);if(!box)return false;await page.mouse.click(box.x+box.width/2,box.y+box.height/2);return true;};
+            await snap('initial');let mode=false,confirmed=false,finished=false,menuClicks=0,actions=[];
+            const drag=async(a,b)=>{await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:8});await page.mouse.up();await page.mouse.move(25,180)};
+            const upper=async sel=>{const loc=await find(sel);let best=null;if(loc)for(let i=0;i<await loc.count();i++){const z=await loc.nth(i).boundingBox({timeout:1000}).catch(()=>null);if(z&&(!best||z.y<best.y))best=z}return best};
+            for(let step=0;step<100;step++){
+              const ending=await find('.ge-cont:visible');if(ending){if(mode&&confirmed){await snap('settlement');await page.waitForTimeout(3500);await snap('settlement-late');finished=true;await clickAt(ending);await page.waitForTimeout(12000);await snap('after-continue');break;}await clickAt(ending);await page.waitForTimeout(7500);continue}
+              const confirm=await find('button.bi-confirm:not([disabled]):visible');if(confirm){await snap('mulligan');const slots=await find('.bi-card:visible');if(slots&&await slots.count())await clickAt(slots.first());await page.waitForTimeout(300);await snap('mulligan-selected');await clickAt(confirm);confirmed=true;await page.waitForTimeout(18000);await snap('opening-board');continue}
+              const bot=await find('.ps-botnow:visible');if(bot){await clickAt(bot);mode=true;await snap('computer-selected');await page.waitForTimeout(12000);continue}
+              const play=await find('.pl-play.go:visible,.ps-play.go:visible');if(play&&!confirmed){await snap('picker');await clickAt(play);await page.waitForTimeout(2200);const bot=await find('.ps-botnow:visible');if(bot){await clickAt(bot);mode=true;await snap('computer-selected')}await page.waitForTimeout(14000);continue}
+              const tile=await find('.pl-tile:visible');if(tile&&!confirmed){await clickAt(tile.first());await page.waitForTimeout(1000);continue}
+              const et=await find('.et.silver-turn.ready:visible,.et.silver-turn.can:visible');
+              if(confirmed&&mode&&et){
+                const units=await find('#bd-st .ent:has(.mn.can):visible');let attacker=null;if(units)for(let i=0;i<await units.count();i++){const b=await units.nth(i).boundingBox({timeout:1000}).catch(()=>null);if(b&&b.y>240){attacker=b;break}}
+                if(attacker){let target=await upper('#bd-st .ent:has(.mn .taunt):visible');if(target&&target.y>240)target=null;if(!target)target=await upper('#bd-st .ent:has(.hero):visible');if(target){await drag(attacker,target);actions.push('attack');await page.waitForTimeout(1800);if(step%3===0)await snap('turn-'+step+'-attack');continue}}
+                const h=await find('.hc.ok:not(.gone):visible');if(h){const uid=await h.first().getAttribute('data-hand');const hit=uid&&await find('.hh[data-hand-hit="'+uid+'"]:visible');if(hit){const b=await hit.first().boundingBox({timeout:2000}).catch(()=>null);if(b){await drag(b,{x:480,y:320,width:1,height:1});await page.waitForTimeout(1000);const target=await find('#bd-st .ent.tg:visible');if(target)await clickAt(target.first());const choice=await find('.bd-ch-o:visible');if(choice)await clickAt(choice.first());const left=await find('.hc.ok:not(.gone)[data-hand="'+uid+'"]:visible');actions.push(left?'attempt-card':'play');if(step%3===0)await snap('turn-'+step+'-play');if(!left)continue}}}
+                await clickAt(et);actions.push('end');await page.waitForTimeout(5500);await snap('turn-'+step+'-end');continue;
+              }
+              if(!mode&&!confirmed&&await find('#ss-hud:visible')&&menuClicks<3){await page.mouse.click(480,180);menuClicks++;await page.waitForTimeout(14000);continue}
+              if(!confirmed&&await find('#bd-st .pw:visible')){const gear=await find('.gear:visible');if(gear){await clickAt(gear);await page.waitForTimeout(800);const surrender=await find('.gmenu .gb.red:visible');if(surrender){await clickAt(surrender);await page.waitForTimeout(10000);continue}}}
+              await page.waitForTimeout(3000);
+            }
+            await snap('final');await writeFile('visual/normal-game.json',JSON.stringify({mode,confirmed,finished,actions},null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-76
+          path: visual/
+          retention-days: 7
