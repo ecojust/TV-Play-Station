@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install browser client
         run: |
-          npm install --no-save --ignore-scripts playwright@1.58.2
+          npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
           if ! fc-list :lang=zh | grep -q .; then sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk; fi
       - name: Render published reference
         env:
@@ -25,6 +25,7 @@ jobs:
           mkdir -p visual
           node --input-type=module <<'JS'
           import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
           import { writeFile } from 'node:fs/promises';
           const origin='https://www.spawn.co';
           const path='/@juzisang/bilistone';
@@ -47,6 +48,10 @@ jobs:
             for(let i=0;i<2;i++){await page.waitForTimeout(20000);await page.screenshot({path:'visual/mode-'+i+'.png'});}
             await page.mouse.click(1170,744);
             for(let i=0;i<3;i++){await page.waitForTimeout(20000);await page.screenshot({path:'visual/battle-'+i+'.png'});}
+            const shots=[];
+            const scan=async()=>{const buf=await page.screenshot();const im=PNG.sync.read(buf),p=im.data;const bins=[];for(let x=480;x<1050;x+=20){let n=0;for(let y=760;y<890;y++)for(let a=x;a<x+20;a++){const i=(y*im.width+a)*4,r=p[i],g=p[i+1],b=p[i+2];if(g>100&&g>r*1.6&&g>b*1.35)n++;}bins.push({x,n})}const clusters=[];for(const v of bins){if(v.n<55)continue;const last=clusters.at(-1);if(last&&v.x-last.end<=40){last.end=v.x;last.score+=v.n;}else clusters.push({start:v.x,end:v.x,score:v.n});}clusters.sort((a,b)=>b.score-a.score);return {center:clusters[0]?.score>250?(clusters[0].start+clusters[0].end+20)/2:null,board:p[(450*im.width+800)*4]>100,clusters};};
+            for(let turn=0;turn<2;turn++){const q=await scan();shots.push(q);if(!q.board)break;if(q.center!=null){await page.mouse.move(q.center,840);await page.waitForTimeout(700);await page.screenshot({path:'visual/action-'+turn+'-hover.png'});await page.mouse.down();await page.mouse.move(800,160,{steps:8});await page.mouse.up();for(const [i,ms] of [120,300,340,500,800,850].entries()){await page.waitForTimeout(ms);await page.screenshot({path:'visual/action-'+turn+'-'+i+'.png'});}}if(turn===0){await page.mouse.click(1300,414);await page.waitForTimeout(20000);await page.screenshot({path:'visual/next-turn.png'});}}
+            await writeFile('visual/actions.json',JSON.stringify(shots,null,2));
             await writeFile('visual/status.json',JSON.stringify({status,modeClicked:!!control},null,2));
           }finally{await browser.close()}
           JS
