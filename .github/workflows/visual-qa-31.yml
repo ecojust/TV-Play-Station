@@ -15,7 +15,9 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Install browser client
-        run: npm install --no-save --ignore-scripts playwright@1.58.2
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          if ! fc-list :lang=zh | grep -q .; then sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk; fi
       - name: Render published reference
         env:
           SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
@@ -38,11 +40,13 @@ jobs:
             await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
             try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:35000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:20000});}catch{throw Error('Login did not reach published game');}
             const status=[];
-            for(const sec of [30,90,150]){await page.waitForTimeout(sec===30?30000:60000);status.push({sec,canvas:(await Promise.all(page.frames().map(f=>f.locator('canvas:visible').count()))).reduce((a,b)=>a+b,0),body:(await page.locator('body').innerText()).slice(0,300)});await page.screenshot({path:'visual/preview-'+sec+'.png'});}
+            for(const sec of [30,90]){await page.waitForTimeout(sec===30?30000:60000);status.push({sec,canvas:(await Promise.all(page.frames().map(f=>f.locator('canvas:visible').count()))).reduce((a,b)=>a+b,0),body:(await page.locator('body').innerText()).slice(0,300)});await page.screenshot({path:'visual/preview-'+sec+'.png'});}
             let control;
             for(const frame of page.frames()){const c=frame.getByText('对战模式',{exact:true});if(await c.count()===1 && await c.isVisible()){control=c;break}}
             if(control){await control.click({timeout:5000});}else{await page.mouse.click(800,300);}
             for(let i=0;i<2;i++){await page.waitForTimeout(20000);await page.screenshot({path:'visual/mode-'+i+'.png'});}
+            await page.mouse.click(1170,744);
+            for(let i=0;i<3;i++){await page.waitForTimeout(20000);await page.screenshot({path:'visual/battle-'+i+'.png'});}
             await writeFile('visual/status.json',JSON.stringify({status,modeClicked:!!control},null,2));
           }finally{await browser.close()}
           JS
