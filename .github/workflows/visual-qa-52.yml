@@ -1,0 +1,68 @@
+name: Visual QA 52
+run-name: Visual QA 52
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-52.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - name: Install browser client
+        run: |
+          timeout 90s npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          if ! fc-list :lang=zh | grep -q .; then timeout 45s sudo apt-get install -y -qq fonts-noto-cjk || true; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:45000});}catch{throw Error('Login did not reach published game');}
+            await page.waitForTimeout(120000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            let im=await shot('initial');
+            // Only operate a result plate after it has the known yellow star and blue banner.
+            const yellow=p=>p[0]>p[2]+45&&p[1]>p[2]+35,blue=p=>p[2]>p[0]+25;
+            const result=yellow(pix(im,473,103))||yellow(pix(im,440,100));
+            const banner=blue(pix(im,368,308))||blue(pix(im,376,340));
+            if(result&&banner){await page.mouse.click(480,510);await page.waitForTimeout(22000);im=await shot('continued');}
+            else{await writeFile('visual/status.json',JSON.stringify({state:'Result not positively recognized; no interaction'}));}
+            const red=p=>p[0]>p[1]+20&&p[0]>p[2]+10;
+            if(result&&banner&&red(pix(im,180,270))){
+              await page.mouse.click(703,445);await page.waitForTimeout(40000);await shot('new-match');
+              await page.waitForTimeout(35000);await shot('new-match-later');
+            }
+            await writeFile('visual/status.json',JSON.stringify({state:'Inspect actual screenshots; gated result and picker',result,banner}));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-52
+          path: visual/
+          retention-days: 7
