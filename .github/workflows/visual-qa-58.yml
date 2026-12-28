@@ -1,0 +1,72 @@
+name: Visual QA 58
+run-name: Visual QA 58
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-58.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - name: Install browser client
+        run: |
+          timeout 90s npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          if ! fc-list :lang=zh | grep -q .; then timeout 45s sudo apt-get install -y -qq fonts-noto-cjk || true; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:45000});}catch{throw Error('Login did not reach published game');}
+            await page.waitForTimeout(45000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            const cdp=await context.newCDPSession(page),timestamps=[];
+            const snap=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});await writeFile('visual/'+name+'.png',Buffer.from(r.data,'base64'));return PNG.sync.read(Buffer.from(r.data,'base64'))};
+            const find=async sel=>{for(const frame of page.frames()){try{const loc=frame.locator(sel);if(await loc.count())return loc}catch{}}return null};
+            await snap('initial');let action='No confirmed attack',seq=0,zero=0;
+            const writes=[];
+            const onFrame=async ev=>{await cdp.send('Page.screencastFrameAck',{sessionId:ev.sessionId}).catch(()=>{});if(seq>=100)return;const n=seq++,ts=ev.metadata?.timestamp??Date.now()/1000;timestamps.push({i:n,epoch:ts});writes.push(writeFile('visual/cast-'+String(n).padStart(3,'0')+'.jpg',Buffer.from(ev.data,'base64')))};
+            for(let round=0;round<16;round++){
+              const ready=await find('#bd-st .ent:has(.mn.can):visible');
+              if(ready){const box=await ready.first().boundingBox({timeout:3000}).catch(()=>null);if(!box)continue;await page.mouse.click(box.x+box.width/2,box.y+box.height/2);await page.waitForTimeout(200);
+                const target=await find('#bd-st .ent.tg:has(.mn):visible')??await find('#bd-st .ent.tg:visible');
+                if(target){await snap('before');cdp.on('Page.screencastFrame',onFrame);await cdp.send('Page.startScreencast',{format:'jpeg',quality:80,maxWidth:640,maxHeight:360,everyNthFrame:1});await page.waitForTimeout(300);const dst=await target.first().boundingBox({timeout:3000}).catch(()=>null);if(dst){zero=Date.now()/1000;await page.mouse.click(dst.x+dst.width/2,dst.y+dst.height/2);action='Visible legal attack'}else{action='Target no longer stable'};await page.waitForTimeout(4500);await cdp.send('Page.stopScreencast');cdp.off('Page.screencastFrame',onFrame);await Promise.all(writes);break;}
+              }
+              const result=await find('.ge-cont:visible');if(result){action='Previous match finished';break;}
+              const end=await find('[aria-label="结束回合"][aria-disabled="false"]:visible');
+              if(end){await end.first().click({timeout:12000});await page.waitForTimeout(7000);}else await page.waitForTimeout(2500);
+            }
+            await snap('final');await writeFile('visual/status.json',JSON.stringify({state:action,actionEpoch:zero,timestamps},null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-58
+          path: visual/
+          retention-days: 7
