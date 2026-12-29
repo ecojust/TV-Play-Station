@@ -1,0 +1,95 @@
+name: Visual QA 119
+run-name: Visual QA 119
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-119.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 12
+    steps:
+      - name: Install browser client
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:false,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:480,height:270},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'commit',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:120000});await page.waitForLoadState('domcontentloaded',{timeout:80000}).catch(()=>{});}catch(err){const u=new URL(page.url()),txt=await page.locator('body').innerText({timeout:3000}).catch(()=>''),diag={sameOrigin:u.origin===origin,gamePath:u.pathname.includes('/bilistone'),signIn:/sign in|log in|登录/i.test(txt),loading:/loading|加载/i.test(txt),notFound:/not found|404/i.test(txt),reason:String(err?.name??'Error')};await writeFile('visual/login-status.json',JSON.stringify(diag));throw Error('Published game navigation did not finish: '+JSON.stringify(diag));}
+            await page.waitForTimeout(45000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            const cdp=await context.newCDPSession(page),timestamps=[];
+            const snap=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});await writeFile('visual/'+name+'.png',Buffer.from(r.data,'base64'));return PNG.sync.read(Buffer.from(r.data,'base64'))};
+            const find=async sel=>{for(const frame of page.frames()){try{const loc=frame.locator(sel);if(await loc.count())return loc}catch{}}return null};
+
+            await snap('initial');
+            const result={scope:'Published tutorial only; no currency, account edits, surrender, or arbitrary match input',events:[],guard:false};
+            const click=async sel=>{const l=await find(sel),b=await l?.first().boundingBox({timeout:3000}).catch(()=>null);if(!b)return false;await page.mouse.click(b.x+b.width/2,b.y+b.height/2);return true;};
+            const visibleText=async sel=>{let l=await find(sel);return l?await l.first().innerText({timeout:3000}).catch(()=>''):'';};
+            const stage=async()=>{let l=await find('#bd-st');if(!l)return null;return l.first().evaluate(el=>({entities:[...el.querySelectorAll('.ent[data-uid]')].map(n=>({uid:n.dataset.uid,own:n.hasAttribute('onpointerdown'),type:n.querySelector('.mn')?'minion':n.querySelector('.hero')?'hero':'unknown',heroText:n.querySelector('.hero')?.innerText??'',can:!!n.querySelector('.mn.can,.hero.can'),rect:n.getBoundingClientRect().toJSON()})),guide:[...document.querySelectorAll('.tg-box')].map(x=>x.innerText),ready:!!document.querySelector('.et.silver-turn.can,.et.silver-turn.ready')})).catch(()=>null)};
+            const isTutorial=async()=>{const st=await stage();return !!st?.guide?.some(x=>/随从|敌方英雄|结束回合|英雄技能|拖到战场|攻击/.test(x));};
+            // Only enter a new teaching game from the published help menu; never alter an unrelated active match.
+            for(let q=0;q<5;q++){
+              if(await isTutorial())break;
+              if(await find('#bd-st .ent:has(.hero):visible'))break;
+              const help=await find('.pl-q:visible,.hp-q:visible');
+              if(help){await click('.pl-q:visible,.hp-q:visible');await page.waitForTimeout(1000);if(await find('.hh-btn.pt:visible')){await click('.hh-btn.pt:visible');await page.waitForTimeout(1800);if(await find('.hh-ask:visible'))await click('.hh-btn.pt:visible');await page.waitForTimeout(35000);}continue;}
+              if(await find('#ss-hud:visible')){await page.mouse.click(240,90);await page.waitForTimeout(11100);continue}
+              break;
+            }
+            result.guard=await isTutorial();
+            result.before=await stage();
+            await snap('guard');
+            async function record(name,action){
+              let rows=[],frames=[],start=Date.now()/1000,stop=false; const layer=await find('#bd-st');await layer?.first().evaluate(el=>{const q=window.__visualQA={rows:[],input:[],active:true};for(const kind of ['pointerdown','pointerup','pointercancel'])window.addEventListener(kind,e=>q.input.push({kind,t:(performance.timeOrigin+performance.now())/1000,eventT:(performance.timeOrigin+e.timeStamp)/1000,x:e.clientX,y:e.clientY}),{capture:true,once:true});function tick(){if(!q.active||q.rows.length>=600)return;q.rows.push({t:(performance.timeOrigin+performance.now())/1000,items:[...el.querySelectorAll('.ent[data-uid]')].map(n=>{let r=n.getBoundingClientRect(),s=getComputedStyle(n);return {uid:n.dataset.uid,x:r.x,y:r.y,w:r.width,h:r.height,transform:s.transform,opacity:s.opacity,heroText:n.querySelector('.hero')?.innerText??''}}),aim:!!document.querySelector('#bd-arrow')});requestAnimationFrame(tick)}requestAnimationFrame(tick)}).catch(()=>{});
+              const frame=ev=>{void cdp.send('Page.screencastFrameAck',{sessionId:ev.sessionId}).catch(()=>{});if(stop||rows.length>=180)return;const n=rows.length;rows.push({i:n,epoch:ev.metadata?.timestamp??Date.now()/1000});frames.push(ev.data)};
+              cdp.on('Page.screencastFrame',frame);await cdp.send('Page.startScreencast',{format:'jpeg',quality:82,maxWidth:480,maxHeight:270,everyNthFrame:1});await page.waitForTimeout(400);
+              const trigger=await action();await page.waitForTimeout(name==='turn'?8500:2900);stop=true;await cdp.send('Page.stopScreencast');cdp.off('Page.screencastFrame',frame);await Promise.all(frames.map((data,n)=>writeFile('visual/'+name+'-'+String(n).padStart(3,'0')+'.jpg',Buffer.from(data,'base64'))));
+              await snap(name+'-end');const dom=await layer?.first().evaluate(()=>{const q=window.__visualQA;if(!q)return {rows:[],input:[]};q.active=false;return q}).catch(()=>({rows:[],input:[]}));result.events.push({name,trigger,dispatch:dom.input.find(x=>x.kind==='pointerup')?.t??null,rows,dom,before:start,after:await stage()});
+            }
+            // Resume only the exact teaching checkpoint recorded by the immediately previous authorized QA.
+            const before=result.before, own=before?.entities.find(n=>n.uid==='h0'&&n.own&&n.type==='hero'), enemy=before?.entities.find(n=>n.uid==='h1'&&!n.own&&n.type==='hero'), old=before?.entities.find(n=>n.uid==='m10'&&n.own&&n.type==='minion');
+            const prior=!!(before?.entities?.length===5&&own&&enemy&&before.ready&&own.heroText.trim()==='27'&&enemy.heroText.trim()==='6'&&['m12','m14','m20'].every(uid=>before.entities.some(n=>n.uid===uid&&!n.own&&n.type==='minion'))&&(await find('.hc.ok[data-hand="c19"]'))&&(await find('[data-hand-hit="c19"]')));
+            result.previousCheckpoint=prior;
+            if(prior){
+              const lane=await find('[data-hand-hit="c19"]'),box=await lane.first().boundingBox();
+              result.handBefore=await (await find('#bd-st')).first().evaluate(el=>[...el.querySelectorAll('.hc[data-hand]')].map(n=>({uid:n.dataset.hand,text:n.innerText,legal:n.classList.contains('ok')})));
+              await record('summon',async()=>{await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(240,142,{steps:8});await page.waitForTimeout(300);const t=Date.now()/1000;await page.mouse.up();return t;});await page.mouse.move(12,90);await page.waitForTimeout(2200);
+            }
+            result.observedNextState=await stage();
+            await snap('final');await writeFile('visual/status.json',JSON.stringify(result,null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-119
+          path: visual/
+          retention-days: 7
+
