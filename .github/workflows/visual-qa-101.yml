@@ -1,0 +1,91 @@
+name: Visual QA 101
+run-name: Visual QA 101
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-101.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
+    steps:
+      - name: Install browser client
+        run: |
+          timeout 90s npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          if ! fc-list :lang=zh | grep -q .; then timeout 45s sudo apt-get install -y -qq fonts-noto-cjk || true; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:45000});}catch{throw Error('Login did not reach published game');}
+            await page.waitForTimeout(45000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            const cdp=await context.newCDPSession(page),timestamps=[];
+            const snap=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});await writeFile('visual/'+name+'.png',Buffer.from(r.data,'base64'));return PNG.sync.read(Buffer.from(r.data,'base64'))};
+            const find=async sel=>{for(const frame of page.frames()){try{const loc=frame.locator(sel);if(await loc.count())return loc}catch{}}return null};
+            await snap('initial');let mode=false,confirmed=false,menuClicks=0,chosen='',attempts=0,captures=[],actions=[];
+            const clickAt=async loc=>{const box=await loc?.first().boundingBox({timeout:3000}).catch(()=>null);if(!box)return false;await page.mouse.click(box.x+box.width/2,box.y+box.height/2);return true;};
+            const records=[];
+            for(let step=0;step<18;step++){
+              const reward=await find('.sv-plate.rw .sv-btn.go:visible');if(reward){await clickAt(reward);await page.waitForTimeout(800);continue;}
+              const col=await find('.col-new:not(.col-cmpn):not(.off):visible');if(col)break;
+              const btn=await find('.pl-back[onclick="psCol()"]:visible,.ps-back[onclick="psCol()"]:visible,[onclick="psCol()"]:visible');
+              if(btn){await clickAt(btn);await page.waitForTimeout(9000);continue;}
+              const finish=await find('.ge-cont:visible');if(finish){await clickAt(finish);await page.waitForTimeout(10000);continue;}
+              if(await find('#bd-st .pw:visible')){const gear=await find('.gear:visible');if(gear){await clickAt(gear);await page.waitForTimeout(800);const concede=await find('.gmenu .gb.red:visible');if(concede){await clickAt(concede);await page.waitForTimeout(10000);continue}}}
+              if(await find('#ss-hud:visible')){await page.mouse.click(480,180);await page.waitForTimeout(14000);continue;}
+              await page.waitForTimeout(2000);
+            }
+            const decks=async()=>{const d=await find('.col-deck');return d?d.evaluateAll(ns=>ns.map(n=>({name:n.querySelector('.dn')?.textContent,missing:n.classList.contains('miss')}))):[]};
+            const initial=await decks();await snap('collection-initial');
+            for(let i=0;i<3;i++){
+              const label='Visual QA '+String(Date.now()).slice(-7)+' '+i;
+              const rec={label,before:await decks(),steps:[]};records.push(rec);
+              const newDeck=await find('.col-new:not(.col-cmpn):not(.off):visible');if(!newDeck)break;
+              await clickAt(newDeck);await page.waitForTimeout(3000);await snap('class-'+i);
+              const first=await find('.hp-tile:not(.locked):visible');if(!first)break;
+              let pick=first.first();const priest=await find('.hp-tile:not(.locked)[onclick*="priest"]:visible');if(priest)pick=priest.first();await clickAt(pick);await page.waitForTimeout(1000);rec.steps.push('class');
+              const choose=await find('.hp-choose.go:visible');if(!choose)break;await clickAt(choose);await page.waitForTimeout(4500);
+              const name=await find('#col-dname:visible');if(!name)break;await name.first().fill(label);await name.first().press('Tab');await page.waitForTimeout(500);rec.steps.push('rename');
+              const fill=await find('.col-cmpn:visible');if(!fill)break;await clickAt(fill);await page.waitForTimeout(600);const yes=await find('.cm-b.y:visible');if(!yes)break;await clickAt(yes);await page.waitForTimeout(5500);await snap('filled-'+i);const rows=await find('.col-panel.ed [id^="row-"]');rec.cardRows=rows?await rows.evaluateAll(ns=>ns.map(n=>n.innerText)):[];rec.steps.push('fill');
+              const done=await find('.col-btn[onclick="colDone()"]:visible');if(!done)break;await clickAt(done);await page.waitForTimeout(2500);
+              rec.after=await decks();await snap('saved-'+i);
+              const d=await find('.col-deck');let idx=rec.after.findIndex(x=>x.name===label);if(idx<0){rec.error='temporary deck was not saved';break;}rec.steps.push('saved');await clickAt(d.nth(idx));await page.waitForTimeout(1500);const n2=await find('#col-dname:visible');rec.reopened=await n2?.first().inputValue().catch(()=>null);await snap('reopened-'+i);if(rec.reopened!==label)break;
+              const done2=await find('.col-btn[onclick="colDone()"]:visible');if(!done2)break;await clickAt(done2);await page.waitForTimeout(1600);
+              const d2=await find('.col-deck');const names=await decks();idx=names.findIndex(x=>x.name===label);if(idx<0)break;const del=d2.nth(idx).locator('.col-dx');await clickAt(del);await page.waitForTimeout(700);const yes2=await find('.cm-b.y:visible');if(!yes2)break;await clickAt(yes2);await page.waitForTimeout(2000);rec.final=await decks();rec.clean=JSON.stringify(rec.final)===JSON.stringify(rec.before);await snap('deleted-'+i);if(!rec.clean)break;rec.steps.push('delete');
+            }
+            for(const rec of records){const d=await find('.col-deck');const names=await decks();const idx=names.findIndex(x=>x.name===rec.label);if(d&&idx>=0){await clickAt(d.nth(idx).locator('.col-dx'));await page.waitForTimeout(700);const yes=await find('.cm-b.y:visible');if(yes){await clickAt(yes);await page.waitForTimeout(2000);rec.cleanup=!(await decks()).some(x=>x.name===rec.label)}}}
+            await snap('final');await writeFile('visual/status.json',JSON.stringify({initial,records,final:await decks()},null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-101
+          path: visual/
+          retention-days: 7
