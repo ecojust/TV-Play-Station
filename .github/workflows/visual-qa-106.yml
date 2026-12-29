@@ -1,0 +1,112 @@
+name: Visual QA 106
+run-name: Visual QA 106
+'on':
+  push:
+    branches: [qa/bilistone-visual]
+    paths: ['.github/workflows/visual-qa-106.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
+    steps:
+      - name: Install browser client
+        run: |
+          timeout 90s npm install --no-save --ignore-scripts playwright@1.58.2 pngjs@7.0.0
+          if ! fc-list :lang=zh | grep -q .; then timeout 45s sudo apt-get install -y -qq fonts-noto-cjk || true; fi
+      - name: Render published reference
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        run: |
+          mkdir -p visual
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import { PNG } from 'pngjs';
+          import { writeFile } from 'node:fs/promises';
+          const origin='https://www.spawn.co';
+          const path='/@juzisang/bilistone';
+          const token=process.env.SPAWN_TOKEN?.trim();delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing credential');
+          const identity=await fetch(origin+'/api/agent/v1/me',{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(30000)});
+          if(!identity.ok)throw Error('QA identity unavailable');
+          const ident=await identity.json();
+          const handles=[];function walk(n){if(!n||typeof n!=='object')return;for(const [k,v] of Object.entries(n)){if(/^(username|handle|name)$/i.test(k)&&typeof v==='string')handles.push(v.replace(/^@+/,''));else if(typeof v==='object')walk(v);}}walk(ident);
+          if(!handles.includes('toy_blast_dot')) throw Error('Not the expected QA identity');
+          const mint=await fetch(origin+'/api/agent/v1/login-link',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({next:path}),redirect:'error',signal:AbortSignal.timeout(45000)});
+          if(!mint.ok)throw Error('Login API HTTP '+mint.status);
+          const login=await mint.json();const one=new URL(login.url,origin);
+          if(one.origin!==origin||one.username||one.password)throw Error('Unexpected login origin');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
+          try{
+            const context=await browser.newContext({viewport:{width:960,height:540},deviceScaleFactor:1,locale:'zh-CN'}); const page=await context.newPage();
+            await page.route('**/*', r => /\.(mp3|ogg|wav|flac|aac|m4a|mp4|webm)(?:$|\?)/i.test(r.request().url()) || r.request().resourceType()==='media' ? r.abort() : r.continue());
+            try{await page.goto(one.href,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForURL(u=>u.origin===origin && u.pathname.includes('/bilistone'),{timeout:45000});}catch{throw Error('Login did not reach published game');}
+            await page.waitForTimeout(45000);
+            const shot=async name=>PNG.sync.read(await page.screenshot({path:'visual/'+name+'.png'}));
+            const pix=(im,x,y)=>{const i=(y*im.width+x)*4;return Array.from(im.data.subarray(i,i+3))};
+            const cdp=await context.newCDPSession(page),timestamps=[];
+            const snap=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});await writeFile('visual/'+name+'.png',Buffer.from(r.data,'base64'));return PNG.sync.read(Buffer.from(r.data,'base64'))};
+            const find=async sel=>{for(const frame of page.frames()){try{const loc=frame.locator(sel);if(await loc.count())return loc}catch{}}return null};
+            await snap('initial');let mode=false,confirmed=false,menuClicks=0,chosen='',attempts=0,captures=[],actions=[];
+            const clickAt=async loc=>{const box=await loc?.first().boundingBox({timeout:3000}).catch(()=>null);if(!box)return false;await page.mouse.click(box.x+box.width/2,box.y+box.height/2);return true;};
+            const records=[];
+            for(let step=0;step<12;step++){
+              if(await find('#pk-shopbtn:visible'))break;
+              const col=await find('.col-btn[onclick="colBack()"]:visible');if(col){await clickAt(col);await page.waitForTimeout(12000);continue;}
+              const reward=await find('.sv-plate.rw .sv-btn.go:visible');if(reward){await clickAt(reward);await page.waitForTimeout(800);continue;}
+              const back=await find('.pl-back:visible,.ps-back:visible');if(back){await clickAt(back);await page.waitForTimeout(9000);continue;}
+              const finish=await find('.ge-cont:visible');if(finish){await clickAt(finish);await page.waitForTimeout(10000);continue;}
+              if(await find('#bd-st .pw:visible')){break;}
+              await snap('menu-'+step);await page.mouse.click(396,459);await page.waitForTimeout(12000);
+            }
+            const p=await find('#pk-shopbtn:visible');const state={packScreen:!!p,records};
+            await snap('packs-initial');
+            if(p){
+              const readCounts=async()=>{const count=await find('.pk-count:visible');return count?await count.evaluateAll(ns=>ns.map(n=>n.textContent.trim())):[]};
+              const readGold=async()=>{const loc=await find('#ss-hud .ss-gold:visible');if(!loc)return null;const t=await loc.first().innerText();const n=t.replace(/,/g,'').match(/^\s*(\d+)\s*$/);return n?Number(n[1]):null};
+              state.initialCount=await readCounts();state.initialGold=await readGold();
+              const openClassic=async()=>{if(!await clickAt(await find('#pk-shopbtn.live:visible')))return false;await page.waitForTimeout(3000);if(!await clickAt(await find('.sh-stock[onclick="shTile()"]:visible')))return false;await page.waitForTimeout(2500);return !!(await find('.sh-buy[onclick="shBuy()"]:visible'))};
+              const back=async()=>{await page.mouse.click(40,80);await page.waitForTimeout(1500);if(!await clickAt(await find('[onclick="shGridBack()"]:visible')))return false;await page.waitForTimeout(2500);return !!(await find('#pk-shopbtn:visible'))};
+              for(let i=0;i<3;i++){
+                const item={i,beforeCount:await readCounts(),beforeGold:await readGold()};records.push(item);
+                if(item.beforeGold==null||item.beforeGold<100){item.stop='Gold unavailable or insufficient';break;}
+                if(!await openClassic()){item.stop='Classic shop unavailable';break;}
+                await snap('shop-'+i);
+                if(!await clickAt(await find('.sh-buy[onclick="shBuy()"]:visible'))){item.stop='Buy unavailable';break;}await page.waitForTimeout(1000);
+                const confirm=await find('.sh-dlg .sh-dtext:visible');const words=confirm?await confirm.first().innerText():'';
+                item.singleClassic=/确定购买1包经典卡牌包/.test(words);await snap('confirm-'+i);
+                if(!item.singleClassic){await clickAt(await find('[onclick="shCancel()"]:visible'));item.stop='Unexpected confirmation';break;}
+                if(!await clickAt(await find('[onclick="shConfirm()"]:visible'))){item.stop='No confirmation';break;}
+                item.confirmTime=Date.now();await page.waitForTimeout(180);await snap('work-'+i);
+                let done=null;for(let k=0;k<15;k++){done=await find('.sh-dhit[onclick="shOk()"]:visible');if(done)break;await page.waitForTimeout(500);}
+                if(!done){item.stop='No result';break;}await page.waitForTimeout(600);
+                item.doneRect=await done.first().boundingBox();item.success=!!item.doneRect&&item.doneRect.y>350&&item.doneRect.width<120;
+                await snap('complete-'+i);
+                if(!item.success){item.stop='Unexpected result';break;}
+                await clickAt(done);await page.waitForTimeout(1800);if(!await back()){item.stop='Back unavailable';break;}
+                item.afterCount=await readCounts();item.afterGold=await readGold();
+                item.goldCorrect=item.beforeGold-item.afterGold===100;await snap('after-'+i);
+                if(!item.goldCorrect){item.stop='Unexpected gold change';break;}
+              }
+              if(records.length&&records.every(r=>r.goldCorrect)){
+                await page.reload({waitUntil:'domcontentloaded',timeout:65000});await page.waitForTimeout(45000);
+                for(let i=0;i<6;i++){if(await find('#pk-shopbtn:visible'))break;if(await find('#bd-st .pw:visible'))break;await page.mouse.click(396,459);await page.waitForTimeout(10000);}
+                state.reloadPackScreen=!!(await find('#pk-shopbtn:visible'));if(state.reloadPackScreen){state.reloadCount=await readCounts();state.reloadGold=await readGold();await snap('reload');}
+              }
+            }
+              
+            await snap('final');await writeFile('visual/status.json',JSON.stringify(state,null,2));
+            await context.close();
+          }finally{await browser.close()}
+          JS
+      - name: Attach visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-106
+          path: visual/
+          retention-days: 7
