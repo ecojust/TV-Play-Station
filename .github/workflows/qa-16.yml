@@ -1,0 +1,126 @@
+name: Visual QA 16
+run-name: Visual QA 16
+'on':
+  push:
+    branches: [visual-qa-09]
+    paths: ['.github/workflows/qa-16.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  visual:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - name: Setup
+        run: npm install --no-save --ignore-scripts playwright@1.58.2 jpeg-js@0.4.4
+      - name: Capture
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p visual-qa
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import {writeFile} from 'node:fs/promises';
+          import jpeg from 'jpeg-js';
+          const world=new URL('https://www.spawn.co/@seele/spawnstone/@juzisang/bilistone');
+          const token=process.env.SPAWN_TOKEN?.trim();
+          delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing configured agent authentication.');
+          const r=await fetch(new URL('/api/agent/v1/login-link',world),{
+            method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({next:world.pathname}),redirect:'error',signal:AbortSignal.timeout(15000)
+          }).catch(()=>null);
+          if(!r?.ok) throw Error('Agent login failed: HTTP '+(r?.status??'unavailable'));
+          const result=await r.json().catch(()=>null);
+          let link;try{link=new URL(result.url,world)}catch{throw Error('Invalid login link.')}
+          if(link.origin!==world.origin||link.username||link.password)throw Error('Unexpected login origin.');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--mute-audio']});
+          try{
+            const page=await browser.newPage({viewport:{width:1512,height:805},deviceScaleFactor:1,locale:'zh-CN'});
+            try{
+              await page.goto(link.href,{waitUntil:'domcontentloaded',timeout:35000});
+              await page.waitForURL(u=>u.origin===world.origin&&u.pathname===world.pathname,{timeout:15000});
+            }catch{throw Error('Login did not reach requested world.')}
+            const start=Date.now(),frames=[];
+            const gpu=await browser.newBrowserCDPSession().then(s=>s.send('SystemInfo.getInfo')).then(x=>({webgpu:x.gpu?.featureStatus?.webgpu??null,webgl:x.gpu?.featureStatus?.webgl??null})).catch(()=>null);
+            const adapter=await page.evaluate(async()=>{try{return !!(await Promise.race([navigator.gpu?.requestAdapter(),new Promise(r=>setTimeout(()=>r(null),3000))]))}catch{return false}}).catch(()=>false);
+            const categories={};
+            page.on('console',m=>{if(!['warning','error'].includes(m.type()))return;for(const [k,p] of Object.entries({device:/device lost|requestDevice|could not initialize/i,adapter:/requestAdapter|webgpu/i,network:/failed to fetch|network error/i,shader:/shader|validation error/i}))if(p.test(m.text()))categories[k]=(categories[k]||0)+1;});
+            const safe=async(label)=>{
+              const u=new URL(page.url());if(u.origin!==world.origin||u.pathname!==world.pathname)throw Error('Unexpected navigation.');
+              const shown=await page.locator('html.spawn-world-shown').count()>0;
+              const details=[];
+              let canvases=0;
+              for(const [i,f] of page.frames().entries()){
+                const c=f.locator('canvas:visible');const count=await c.count().catch(()=>0);
+                const large=[];
+                for(let j=0;j<Math.min(count,8);j++){
+                  const b=await c.nth(j).boundingBox().catch(()=>null);
+                  if(b&&b.width>=500&&b.height>=300)large.push({x:Math.round(b.x),y:Math.round(b.y),width:Math.round(b.width),height:Math.round(b.height)});
+                }
+                canvases+=large.length;
+                const blocker=await f.evaluate(()=>{const t=document.body?.innerText??'';return /Chrome keeps game graphics off|Play this game in the Spawn app|this browser was opened by an automated tool|Chrome lost its graphics|Restart Chrome to play|loading the game/i.exec(t)?.[0]??null}).catch(()=>null);
+                details.push({index:i,top:i===0,visibleCanvasCount:count,large,blocker});
+              }
+              frames.push({label,elapsedMs:Date.now()-start,shown,canvases,details});
+              // Only save a central crop if a rendered game-sized canvas overlaps that area.
+              if(shown&&details.some(f=>f.large.some(b=>b.x<=310&&b.x+b.width>=1060&&b.y<=0&&b.y+b.height>=805))){try{return await page.screenshot({path:'visual-qa/'+label+'.jpg',type:'jpeg',quality:90,clip:{x:310,y:0,width:750,height:805},timeout:35000});}catch{frames.at(-1).screenshotTimeout=true;}}
+              return null;
+            };
+            const actions=[];
+            const clickText=async(label,pattern)=>{
+              let matches=[];
+              for(const f of page.frames()){
+                const loc=f.getByText(pattern,{exact:true});const count=await loc.count().catch(()=>0);
+                for(let i=0;i<Math.min(count,8);i++){const el=loc.nth(i);if(await el.isVisible().catch(()=>false)){const box=await el.boundingBox().catch(()=>null);if(box&&box.x>=100&&box.x+box.width<=1410&&box.y>=0&&box.y+box.height<=805)matches.push(el);}}
+              }
+              if(matches.length!==1){actions.push({label,matches:matches.length,clicked:false});return false;}
+              try{await matches[0].click({timeout:2500});actions.push({label,matches:1,clicked:true});return true;}catch{actions.push({label,matches:1,clicked:false});return false;}
+            };
+            const settle=async(ms)=>page.waitForTimeout(ms);
+            // Read-only game-state capture plus explicitly selected offline computer match; no account editing, purchases or multiplayer.
+            await settle(90000); const first=await safe('initial');
+            // Compare the known, visually verified Continue label before using its observed coordinate.
+            if(first){
+              const im=jpeg.decode(first,{useTArray:true});
+              const pixels=[];
+              for(let j=0;j<8;j++)for(let i=0;i<24;i++){
+                let sum=0,n=0;
+                for(let y=Math.floor(738+j*49/8);y<Math.floor(738+(j+1)*49/8);y++)for(let x=Math.floor(370+i*153/24);x<Math.floor(370+(i+1)*153/24);x++){
+                  const p=(y*im.width+x)*4;sum+=im.data[p]*.299+im.data[p+1]*.587+im.data[p+2]*.114;n++;
+                }pixels.push(sum/n);
+              }
+              const ref=[43,43,41,50,77,86,95,95,79,72,53,29,54,83,68,65,81,86,87,86,62,50,83,83,35,32,32,103,72,72,72,86,87,118,44,26,74,99,94,90,80,77,124,75,105,93,91,82,25,25,35,179,176,169,102,180,190,227,179,103,180,149,216,200,184,118,177,175,225,215,128,79,30,80,202,127,128,238,90,160,170,219,156,134,201,179,196,239,192,123,212,162,189,193,150,72,47,82,182,181,191,203,25,171,49,172,95,87,177,165,231,208,185,130,166,180,205,199,111,52,50,159,116,158,200,158,84,228,190,219,213,117,165,175,216,208,184,149,174,175,185,183,111,36,50,50,35,31,31,42,37,31,30,30,41,42,32,28,20,20,24,33,36,42,25,36,47,35,77,76,63,48,73,86,86,82,78,79,72,51,48,54,52,50,49,48,45,39,36,41,41,39];
+              const a=pixels.reduce((s,x)=>s+x,0)/pixels.length,b=ref.reduce((s,x)=>s+x,0)/ref.length;
+              const corr=pixels.reduce((s,x,i)=>s+(x-a)*(ref[i]-b),0)/Math.sqrt(pixels.reduce((s,x)=>s+(x-a)**2,0)*ref.reduce((s,x)=>s+(x-b)**2,0));
+              actions.push({label:'observed-continue',correlation:corr,clicked:false});
+              if(corr>.92){await page.mouse.click(759,760);actions.at(-1).clicked=true;await settle(4000);await safe('after-continue');}
+              if(corr<=.92){
+                const vals=[];
+                for(let j=0;j<16;j++)for(let i=0;i<16;i++){
+                  let sum=0,n=0;
+                  for(let y=Math.floor(170+j*270/16);y<Math.floor(170+(j+1)*270/16);y++)for(let x=Math.floor(310+i*275/16);x<Math.floor(310+(i+1)*275/16);x++){
+                    const p=(y*im.width+x)*4;sum+=im.data[p]*.299+im.data[p+1]*.587+im.data[p+2]*.114;n++;
+                  }vals.push(sum/n);
+                }
+                const template=[74,53,67,185,220,182,161,162,166,176,195,223,189,73,95,162,44,88,218,170,112,154,166,153,156,171,164,128,177,207,101,85,65,217,154,138,113,52,65,73,60,47,60,131,142,170,223,83,193,172,134,81,40,43,59,67,133,101,54,42,111,164,199,204,224,120,109,30,35,33,77,115,62,123,137,65,54,155,142,211,175,162,51,29,18,86,175,202,129,33,117,133,45,58,137,147,133,145,49,33,70,130,199,172,36,21,59,119,60,24,119,95,98,90,37,29,133,182,187,128,63,12,35,117,105,27,110,98,81,65,23,23,50,174,98,115,112,62,43,126,143,37,118,105,86,88,24,20,38,35,24,36,107,110,97,120,118,34,134,98,118,121,21,71,144,85,21,7,47,116,109,136,66,39,148,108,164,97,49,110,199,151,103,91,114,121,122,108,86,92,115,156,163,95,121,185,197,86,95,119,141,171,98,130,79,144,116,179,122,169,115,190,81,11,15,39,46,37,27,49,128,76,129,136,65,164,202,112,90,61,48,35,38,77,130,122,69,73,145,57,105,85,171,140,58,46,82,114,114,100,92,89,86,135,92,108];
+                const av=vals.reduce((s,x)=>s+x,0)/vals.length,bv=template.reduce((s,x)=>s+x,0)/template.length;
+                const c=vals.reduce((s,x,i)=>s+(x-av)*(template[i]-bv),0)/Math.sqrt(vals.reduce((s,x)=>s+(x-av)**2,0)*template.reduce((s,x)=>s+(x-bv)**2,0));
+                actions.push({label:'observed-closed-menu',correlation:c,clicked:false});
+                if(c>.94){await page.mouse.click(758,307);actions.at(-1).clicked=true;await settle(3500);await safe('menu-open');}
+              }
+            }
+            // Expanded in-game crop to inspect the complete next action without capturing sidebars.
+            if(frames.at(-1)?.canvases>=1)try{await page.screenshot({path:'visual-qa/expanded-game.jpg',type:'jpeg',quality:90,clip:{x:200,y:25,width:1112,height:750},timeout:35000});}catch{}
+            await writeFile('visual-qa/status.json',JSON.stringify({gpu,adapter,categories,actions,frames},null,2));
+          }finally{await browser.close();}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-qa-16
+          path: visual-qa/
+          retention-days: 1
+          if-no-files-found: ignore
+
