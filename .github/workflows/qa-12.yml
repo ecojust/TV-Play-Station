@@ -82,7 +82,7 @@ jobs:
             if(await clickText('continue','点击继续')){await settle(2500);await safe('picker');}
             if(await clickText('battle','对战')){
               await settle(900);await safe('match-type');
- if(await clickText('computer','立即与电脑对战')){
+              if(await clickText('computer','立即与电脑对战')){
                 await settle(5000);await safe('opening');
                 for(let i=0;i<12;i++){await safe('intro-'+String(i).padStart(2,'0'));await settle(170);}
                 if(await clickText('confirm','确认')){
