@@ -1,0 +1,69 @@
+name: Visual QA 09
+run-name: Visual QA 09
+'on':
+  push:
+    branches: [visual-qa-09]
+    paths: ['.github/workflows/qa-09.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  visual:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - name: Setup
+        run: npm install --no-save --ignore-scripts playwright@1.58.2
+      - name: Capture
+        env:
+          SPAWN_TOKEN: ${{ secrets.SPAWN_TOKEN }}
+        shell: bash
+        run: |
+          mkdir -p visual-qa
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import {writeFile} from 'node:fs/promises';
+          const world=new URL('https://www.spawn.co/@seele/spawnstone/@juzisang/bilistone');
+          const token=process.env.SPAWN_TOKEN?.trim();
+          delete process.env.SPAWN_TOKEN;
+          if(!token?.startsWith('sak_')) throw Error('Missing configured agent authentication.');
+          const r=await fetch(new URL('/api/agent/v1/login-link',world),{
+            method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({next:world.pathname}),redirect:'error',signal:AbortSignal.timeout(15000)
+          }).catch(()=>null);
+          if(!r?.ok) throw Error('Agent login failed: HTTP '+(r?.status??'unavailable'));
+          const result=await r.json().catch(()=>null);
+          let link;try{link=new URL(result.url,world)}catch{throw Error('Invalid login link.')}
+          if(link.origin!==world.origin||link.username||link.password)throw Error('Unexpected login origin.');
+          const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true,args:['--enable-unsafe-webgpu','--mute-audio']});
+          try{
+            const page=await browser.newPage({viewport:{width:1512,height:805},deviceScaleFactor:1,locale:'zh-CN'});
+            try{
+              await page.goto(link.href,{waitUntil:'domcontentloaded',timeout:35000});
+              await page.waitForURL(u=>u.origin===world.origin&&u.pathname===world.pathname,{timeout:15000});
+            }catch{throw Error('Login did not reach requested world.')}
+            const start=Date.now(),frames=[];
+            const safe=async(label)=>{
+              const u=new URL(page.url());if(u.origin!==world.origin||u.pathname!==world.pathname)throw Error('Unexpected navigation.');
+              const shown=await page.locator('html.spawn-world-shown').count()>0;
+              const canvases=await page.locator('canvas:visible').count();
+              frames.push({label,elapsedMs:Date.now()-start,shown,canvases});
+              // Central game area only; omit shell, chat area and account labels.
+              if(shown&&canvases)await page.screenshot({path:'visual-qa/'+label+'.png',clip:{x:310,y:0,width:750,height:805},timeout:12000});
+            };
+            for(const sec of [30,90]){
+              await page.waitForTimeout(Math.max(0,start+sec*1000-Date.now()));
+              await safe('state-'+sec);
+            }
+            if(frames.at(-1).shown&&frames.at(-1).canvases){
+              for(let i=0;i<8;i++){await safe('sequence-'+String(i).padStart(2,'0'));await page.waitForTimeout(250);}
+            }
+            await writeFile('visual-qa/status.json',JSON.stringify(frames,null,2));
+          }finally{await browser.close();}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-qa-09
+          path: visual-qa/
+          retention-days: 1
+          if-no-files-found: ignore
